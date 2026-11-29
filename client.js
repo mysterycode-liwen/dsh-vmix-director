@@ -1,0 +1,1860 @@
+window.__ModuleLoader__.load({
+  id: '@local/vmix-director',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useRef, useCallback } = React;
+    const NS = '@local/vmix-director';
+    const PANEL = 'vmix-director';
+    let t = (key) => key;
+
+    const zh = {
+      label: '导播台', title: '模拟切换台',
+      program: '节目', preview: '预览', cut: '切换', auto: '自动',
+      duration: '转场时长',
+      input: '输入', playing: '播放中', stopped: '已停止', durationUnit: '秒',
+      noInputs: 'No inputs configured.',
+      hint: '点击输入源切换预览，用「切换/自动」把预览送上节目。', reset: '重置',
+      output: '输出到扩展屏', closeOutput: '关闭输出', fullscreen: '全屏输出',
+      outputOn: '已输出', outputOff: '输出关闭',
+      outputHint: '点击「输出到扩展屏」，Host 会用 Edge 应用模式把独立节目窗口自动放到扩展屏；点击窗口右下角「全屏」即可作为导播监视器。',
+      fullscreenHint: '输出窗口会自动落在扩展屏；点击窗口右下角「全屏」即可铺满该屏。',
+      outputTag: '节目输出',
+      outputInfo: '已在扩展屏打开独立输出窗口；点击窗口右下角「全屏」即可作为导播监视器。',
+      outputInfoPrimary: '未检测到扩展屏，输出窗口已放在主屏；点击窗口右下角「全屏」即可作为导播监视器。',
+      hostUnreachable: '无法连接本地输出服务，请稍后重试。',
+      outputOpenError: '打开失败，请检查 Edge 浏览器是否可用（输出到扩展屏依赖 Edge 应用模式）。',
+      durationDown: '缩短转场时长', durationUp: '延长转场时长', closedText: '输出已关闭',
+      // 新增：转场效果
+      transition: '转场效果', transFade: '淡入淡出', transWipe: '划入',
+      transZoom: '缩放', transSlide: '滑动', transDissolve: '溶解',
+      // 新增：输入源管理
+      addInput: '添加输入源', edit: '改名', remove: '删除',
+      moveUp: '上移', moveDown: '下移', save: '保存', cancel: '取消',
+      // 新增：混音台
+      mixer: '音频混音台', volume: '音量', mute: '静音', solo: '独奏',
+      masterVolume: '节目音量',
+      // 字幕源文字
+      overlayTitle: '标题文字', overlaySubtitle: '副标题文字',
+      // 新增：快捷键
+      shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=自动转场 · 1-9=选预览',
+      // 新增：媒体（图片/视频）
+      media: '媒体', addMedia: '添加图片/视频', uploadMedia: '导入文件',
+      uploadFail: '导入失败，请重试。', unsupportedFormat: '不支持该文件格式，请导入图片或常见视频文件。', noMedia: '该输入源暂无媒体。',
+      mediaImage: '图片', mediaVideo: '视频', mediaNone: '无媒体',
+      play: '播放', pause: '暂停', loop: '循环', clearMedia: '清除媒体',
+      slideShow: '图片轮播', slideInterval: '轮播间隔（秒）', slideStart: '开始轮播', slideStop: '停止轮播',
+      mediaLoading: '导入中…', selectMedia: '选择本地图片或视频文件',
+      programTransport: '节目播放控制', noPgmVideo: '节目源暂无视频，点 📁 导入', stop: '停止', seek: '播放进度', replay: '重播',
+      previewTransport: '预览播放控制', noPvVideo: '预览源暂无视频，点 📁 导入',
+      settings: '源设置', autoPlay: '切换后自动播放', autoReplay: '切换后从头重播', settingsHint: '仅对该源生效',
+      // 新增：字幕输入源
+      addTitle: '添加字幕源', titleSource: '字幕', titleHint: '点字幕源卡片下方的通道按钮（1-4）即可把字幕投到该通道上屏。',
+      // 配置保存 / 导入导出
+      config: '配置', exportConfig: '导出配置', importConfig: '导入配置',
+      configSaved: '配置已导出为文件', configLoaded: '配置已导入', configInvalid: '配置文件无效或格式错误。', configMigrated: '已把旧字幕叠加配置迁移到叠加通道。',
+      configHint: '配置包含所有输入源与设置，不含媒体文件本体；导入后请重新导入各源的媒体。',
+      mediaMissing: '以下源的媒体在输出服务上不存在，请重新导入：',
+      dropHint: '也可直接把图片/视频文件拖入本面板，自动生成输入源。', dropAdded: '已添加输入源', dropOver: '松开以添加输入源', kindImage: '图片', kindVideo: '视频',
+      close: '关闭', settingsFor: '设置对象', help: '帮助',
+      // vMix 通道式叠层
+      ovChannels: '叠加通道', channel: '通道', selectSource: '选择输入源', noSource: '（无）',
+      chOn: '上屏', chOff: '下屏', chAnim: '进出动画',
+      ovFade: '淡入淡出', ovSlide: '滑动', ovZoom: '缩放',
+      ovAssign: '叠层通道', chNone: '不占用通道',
+      channelHint: '每个源下方有 4 个通道按钮，点它把该源投到对应通道上屏/下屏（通道 4 最上层）。',
+      ovAnim: '投屏动画',
+      transform: '画面变换', scale: '缩放', posX: '水平位置', posY: '垂直位置', opacity: '不透明度',
+      transformHint: '缩放/位置/不透明度/裁剪会同时作用于该源作为节目播出和作为叠加层上屏时的画面。字幕源作为节目时，这些值作用于它下面的底图画面。',
+      crop: '裁剪', cropL: '左裁', cropR: '右裁', cropT: '上裁', cropB: '下裁', resetOne: '重置此条',
+    };
+    const en = {
+      label: 'vMix director', title: 'Simulated switcher',
+      program: 'PROGRAM', preview: 'PREVIEW', cut: 'CUT', auto: 'AUTO',
+      duration: 'Duration',
+      input: 'Input', playing: 'Playing', stopped: 'Stopped', durationUnit: 's',
+      noInputs: 'No inputs configured.',
+      hint: 'Click an input to set preview; use CUT/AUTO to send it to program.', reset: 'Reset',
+      output: 'Output to display', closeOutput: 'Close output', fullscreen: 'Fullscreen',
+      outputOn: 'On air output', outputOff: 'Output off',
+      outputHint: 'Click "Output to display" to auto-open a dedicated program window on the extended display. Click fullscreen in its lower-right corner to use it as a monitor.',
+      fullscreenHint: 'The output window is auto-placed on the extended display; click fullscreen in its lower-right corner to fill it.',
+      outputTag: 'PROGRAM OUTPUT',
+      outputInfo: 'Opened a dedicated output window on the extended screen. Click fullscreen in its lower-right corner to use it as a program monitor.',
+      outputInfoPrimary: 'No extended display detected; the output window was placed on the primary screen. Click fullscreen in its lower-right corner to use it as a program monitor.',
+      hostUnreachable: 'Cannot reach the local output service. Please retry shortly.',
+      outputOpenError: 'Could not open the output window. Check that Edge is available (extended-display output relies on Edge app mode).',
+      durationDown: 'Decrease transition duration', durationUp: 'Increase transition duration', closedText: 'Output closed',
+      transition: 'Transition', transFade: 'Fade', transWipe: 'Wipe',
+      transZoom: 'Zoom', transSlide: 'Slide', transDissolve: 'Dissolve',
+      addInput: 'Add input', edit: 'Rename', remove: 'Remove',
+      moveUp: 'Move up', moveDown: 'Move down', save: 'Save', cancel: 'Cancel',
+      mixer: 'Audio mixer', volume: 'Volume', mute: 'Mute', solo: 'Solo',
+      masterVolume: 'Program volume',
+      overlayTitle: 'Title text', overlaySubtitle: 'Subtitle text',
+      shortcuts: 'Shortcuts', shortcutHint: 'Space=CUT · Enter=AUTO · 1-9=preview',
+      // Media (image/video)
+      media: 'Media', addMedia: 'Image / video', uploadMedia: 'Import file',
+      uploadFail: 'Import failed. Please retry.', unsupportedFormat: 'Unsupported file type. Import an image or a common video file.', noMedia: 'No media on this input.',
+      mediaImage: 'Image', mediaVideo: 'Video', mediaNone: 'No media',
+      play: 'Play', pause: 'Pause', loop: 'Loop', clearMedia: 'Clear media',
+      slideShow: 'Slideshow', slideInterval: 'Interval (s)', slideStart: 'Start slideshow', slideStop: 'Stop slideshow',
+      mediaLoading: 'Importing…', selectMedia: 'Select a local image or video file',
+      programTransport: 'Program playback', noPgmVideo: 'No video on the program source. Click 📁 to import.', stop: 'Stop', seek: 'Seek', replay: 'Replay',
+      previewTransport: 'Preview playback', noPvVideo: 'No video on the preview source. Click 📁 to import.',
+      settings: 'Source settings', autoPlay: 'Auto-play when switched', autoReplay: 'Replay from start when switched', settingsHint: 'Applies to this source only',
+      // Title input sources
+      addTitle: 'Add title', titleSource: 'Title', titleHint: 'Click a channel button (1-4) under the title card to send it on air.',
+      config: 'Configuration', exportConfig: 'Export config', importConfig: 'Import config',
+      configSaved: 'Configuration exported to file', configLoaded: 'Configuration imported', configInvalid: 'Invalid or malformed configuration file.', configMigrated: 'Migrated legacy title overlay settings into overlay channels.',
+      configHint: 'Config includes all inputs and settings, not the media files themselves; re-import each source media after importing.',
+      mediaMissing: 'Media missing on the output service for these sources, please re-import:',
+      dropHint: 'You can also drag image/video files onto this panel to create inputs.', dropAdded: 'Added input', dropOver: 'Release to add inputs', kindImage: 'Image', kindVideo: 'Video',
+      // Layer order
+      close: 'Close', settingsFor: 'Settings for', help: 'Help',
+      // vMix-style overlay channels
+      ovChannels: 'Overlay channels', channel: 'CH', selectSource: 'Select input', noSource: '(none)',
+      chOn: 'ON AIR', chOff: 'OFF', chAnim: 'Animation',
+      ovFade: 'Fade', ovSlide: 'Slide', ovZoom: 'Zoom',
+      ovAssign: 'Overlay channel', chNone: 'No channel',
+      channelHint: 'Each source has 4 channel buttons below it; click to send that source to the channel on/off (CH 4 is topmost).',
+      ovAnim: 'Overlay animation',
+      transform: 'Picture transform', scale: 'Zoom', posX: 'Horizontal position', posY: 'Vertical position', opacity: 'Opacity',
+      transformHint: 'Zoom / position / opacity / crop apply both when this source is on PROGRAM and when it is on air as an overlay. For a title on PROGRAM, they apply to the underlying background source.',
+      crop: 'Crop', cropL: 'Crop left', cropR: 'Crop right', cropT: 'Crop top', cropB: 'Crop bottom', resetOne: 'Reset this',
+    };
+
+    const PALETTE = ['#3f6fd8', '#2f9e77', '#b07a35', '#8e5bb5', '#c0455f', '#2f8fa8', '#7a8b2f', '#a85f2f'];
+    function colorAt(i) { return PALETTE[i % PALETTE.length]; }
+    const INITIAL_SOURCES = [
+      { id: 1, name: 'CAM 1', kind: 'CAM', color: '#3f6fd8', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 2, name: 'CAM 2', kind: 'CAM', color: '#2f9e77', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 3, name: 'SCREEN', kind: 'SCREEN', color: '#b07a35', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 4, name: 'VIDEO', kind: 'VIDEO', color: '#8e5bb5', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+    ];
+    const TRANSITIONS = ['fade', 'wipe', 'zoom', 'slide', 'dissolve'];
+    let nextSourceId = 5;
+
+    // DSH 桌面主进程会 deny 所有 window.open；输出页由 Host 本地 HTTP 服务提供。
+    const OUTPUT_ORIGIN = 'http://127.0.0.1:18760';
+    // 所有状态写入走同一条串行 Promise 队列，并附单调序号，避免关闭/重开竞态。
+    let stateSeq = Date.now();
+    let postQueue = Promise.resolve();
+    const postStateHTTP = (patch) => {
+      const payload = JSON.stringify(Object.assign({}, patch, { seq: ++stateSeq }));
+      postQueue = postQueue.then(() =>
+        fetch(OUTPUT_ORIGIN + '/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        }).catch(() => { /* host may not be ready */ })
+      );
+      return postQueue;
+    };
+
+    // 配置序列化：保存到 localStorage / 导出为 JSON。媒体文件本体不写入配置，仅保留引用。
+    const OV_ANIMS = ['fade', 'slide', 'zoom'];
+    const OV_CH_COUNT = 4;
+    function defaultOvChannels() {
+      return Array.from({ length: OV_CH_COUNT }, (_, i) => ({ id: i + 1, sourceId: null, on: false, anim: 'fade', ver: 0 }));
+    }
+    function normalizeOvChannels(v) {
+      const base = defaultOvChannels();
+      if (!Array.isArray(v)) return base;
+      return base.map((d, i) => {
+        const x = v[i] || {};
+        return {
+          id: i + 1,
+          sourceId: (typeof x.sourceId === 'number' && x.sourceId > 0) ? x.sourceId : null,
+          on: !!x.on,
+          anim: OV_ANIMS.indexOf(x.anim) >= 0 ? x.anim : 'fade',
+          ver: (typeof x.ver === 'number' && x.ver >= 0) ? x.ver : 0,
+        };
+      });
+    }
+    // 旧配置（无 ovChannels，字幕源靠 overlayEnabled 自动叠加）迁移到通道模型（P1-3）
+    function migrateOvChannels(cfg, channels) {
+      if (!cfg || Array.isArray(cfg.ovChannels)) return { channels, migrated: false };
+      const titleSrc = (cfg.sources || []).find((s) => s && s.kind === 'TITLE' && s.overlayEnabled !== false);
+      if (!titleSrc) return { channels, migrated: false };
+      const free = channels.find((ch) => ch.sourceId === null) || channels[channels.length - 1];
+      return { channels: channels.map((ch) => (ch.id === free.id ? Object.assign({}, ch, { sourceId: titleSrc.id, on: true, anim: 'fade' }) : ch)), migrated: true };
+    }
+    const CONFIG_KEY = 'vmix-director-config-v1';
+    function serializeConfig(c) {
+      return {
+        version: 1, savedAt: Date.now(),
+        nextSourceId: c.nextSourceId,
+        sources: c.sources,
+        program: c.program, preview: c.preview,
+        duration: c.duration, transition: c.transition,
+        slideEnabled: c.slideEnabled, slideInterval: c.slideInterval,
+        ovChannels: c.ovChannels || defaultOvChannels(),
+      };
+    }
+    function validConfig(c) {
+      if (!c || typeof c !== 'object' || !Array.isArray(c.sources) || c.sources.length === 0) return false;
+      const ids = new Set();
+      for (const x of c.sources) {
+        if (!x || typeof x !== 'object') return false;
+        if (!Number.isInteger(x.id) || x.id <= 0 || ids.has(x.id)) return false;
+        ids.add(x.id);
+        if (typeof x.name !== 'string' || !x.name.trim()) return false;
+        if (x.kind !== undefined && typeof x.kind !== 'string') return false;
+        if (x.color !== undefined && typeof x.color !== 'string') return false;
+        if (x.volume !== undefined && (typeof x.volume !== 'number' || !isFinite(x.volume) || x.volume < 0 || x.volume > 100)) return false;
+        if (x.mediaKind !== undefined && typeof x.mediaKind !== 'string') return false;
+        if (x.mediaUrl !== undefined && typeof x.mediaUrl !== 'string') return false;
+        if (x.mediaTime !== undefined && (typeof x.mediaTime !== 'number' || !isFinite(x.mediaTime) || x.mediaTime < 0)) return false;
+        if (x.titleText !== undefined && typeof x.titleText !== 'string') return false;
+        if (x.subtitleText !== undefined && typeof x.subtitleText !== 'string') return false;
+        for (const b of ['muted', 'solo', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled']) {
+          if (x[b] !== undefined && typeof x[b] !== 'boolean') return false;
+        }
+        if (x.overlayZ !== undefined && (typeof x.overlayZ !== 'number' || !isFinite(x.overlayZ) || x.overlayZ < 0 || x.overlayZ > 999)) return false;
+        for (const [tk, tmin, tmax] of [['transformScale', 0.2, 3], ['transformX', -100, 100], ['transformY', -100, 100], ['transformOpacity', 0, 100], ['transformCropL', 0, 50], ['transformCropR', 0, 50], ['transformCropT', 0, 50], ['transformCropB', 0, 50]]) {
+          if (x[tk] !== undefined && (typeof x[tk] !== 'number' || !isFinite(x[tk]) || x[tk] < tmin || x[tk] > tmax)) return false;
+        }
+        if (x.ovAnim !== undefined && OV_ANIMS.indexOf(x.ovAnim) < 0) return false;
+      }
+      if (c.program !== undefined && typeof c.program !== 'number') return false;
+      if (c.preview !== undefined && typeof c.preview !== 'number') return false;
+      if (c.duration !== undefined && (typeof c.duration !== 'number' || !isFinite(c.duration) || c.duration < 1 || c.duration > 30)) return false;
+      if (c.transition !== undefined && TRANSITIONS.indexOf(c.transition) < 0) return false;
+      if (c.slideEnabled !== undefined && typeof c.slideEnabled !== 'boolean') return false;
+      if (c.slideInterval !== undefined && (typeof c.slideInterval !== 'number' || !isFinite(c.slideInterval) || c.slideInterval < 1 || c.slideInterval > 60)) return false;
+      if (c.nextSourceId !== undefined && (!Number.isInteger(c.nextSourceId) || c.nextSourceId <= 0)) return false;
+      if (c.ovChannels !== undefined) {
+        if (!Array.isArray(c.ovChannels) || c.ovChannels.length !== 4) return false;
+        for (const ch of c.ovChannels) {
+          if (!ch || typeof ch !== 'object') return false;
+          if (ch.sourceId !== null && (!Number.isInteger(ch.sourceId) || ch.sourceId <= 0)) return false;
+          if (typeof ch.on !== 'boolean') return false;
+          if (OV_ANIMS.indexOf(ch.anim) < 0) return false;
+          if (ch.ver !== undefined && (typeof ch.ver !== 'number' || ch.ver < 0)) return false;
+        }
+      }
+      return true;
+    }
+
+    const STYLES = `
+.vd-root{position:relative;--vd-bg:var(--dsw-alias-bg-layer-2,#202126);--vd-bg2:var(--dsw-alias-bg-layer-3,#18191d);--vd-line:var(--dsw-alias-border-l2,#36373b);--vd-line2:var(--dsw-alias-border-l1,rgba(127,127,127,.24));--vd-fg:var(--dsw-alias-label-primary,#e6e6e6);--vd-fg2:var(--dsw-alias-label-secondary,#c6c9d0);--vd-fg3:var(--dsw-alias-label-tertiary,#9aa0a6);--vd-brand:var(--dsw-alias-brand-primary,#5686fe);--vd-ok:var(--dsw-alias-state-success-primary,#22a06b);--vd-bad:var(--dsw-alias-state-error-primary,#ef4444);--vd-warn:var(--dsw-alias-state-warn-primary,#f59e0b);box-sizing:border-box;display:flex;flex-direction:column;gap:14px;height:100%;min-height:520px;padding:16px 18px 20px;overflow:auto;background:var(--vd-bg);color:var(--vd-fg);font:13px/1.5 inherit}
+.vd-root *{box-sizing:border-box}
+.vd-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--vd-line2)}
+.vd-title{font-size:16px;font-weight:650;letter-spacing:.2px;color:var(--vd-fg)}
+.vd-title small{display:block;font-size:11px;font-weight:500;color:var(--vd-fg3);letter-spacing:.6px;text-transform:uppercase}
+.vd-spacer{flex:1}
+.vd-buses{display:grid;grid-template-columns:minmax(0,1fr) 200px minmax(0,1fr);gap:12px;align-items:stretch}
+.vd-bus,.vd-ctl{min-width:0;border:1px solid var(--vd-line);border-radius:12px;background:var(--vd-bg2);overflow:hidden}
+.vd-bus-head{display:flex;align-items:center;gap:7px;padding:8px 11px;font-size:11px;font-weight:700;letter-spacing:1.1px;color:var(--vd-fg2);border-bottom:1px solid var(--vd-line2)}
+.vd-bus.pgm .vd-bus-head{color:var(--vd-bad)}
+.vd-bus.pvw .vd-bus-head{color:var(--vd-ok)}
+.vd-dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.vd-bus-body{padding:8px}
+.vd-thumb{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#0a0b0e;border:1px solid rgba(255,255,255,.08)}
+.vd-thumb::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.03) 0 1px,transparent 1px 4px);pointer-events:none}
+.vd-thumb-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:33% 33%;opacity:.5}
+.vd-thumb-fallback{position:absolute;inset:0;z-index:0;pointer-events:none}
+.vd-thumb-name{position:absolute;left:9px;bottom:8px;z-index:1;font-size:12px;font-weight:700;letter-spacing:.8px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.vd-thumb-badge{position:absolute;right:8px;top:7px;z-index:1;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.42);font-size:10px;font-weight:700;letter-spacing:.5px;color:#fff}
+.vd-bus.pgm .vd-src-foot b{color:var(--vd-bad)}
+.vd-bus.pvw .vd-src-foot b{color:var(--vd-ok)}
+.vd-src-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 3px 2px;font-size:11px;color:var(--vd-fg3)}
+.vd-src-foot b{font-size:11px;letter-spacing:.6px}
+.vd-ctl{display:flex;flex-direction:column;gap:9px;padding:10px}
+.vd-ctl-label{font-size:11px;font-weight:700;letter-spacing:1px;color:var(--vd-fg3)}
+.vd-dur{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px;border:1px solid var(--vd-line);border-radius:8px;background:var(--vd-bg)}
+.vd-ctl-ov{display:flex;gap:5px;justify-content:space-between}
+.vd-ctl-ov .vd-mini{flex:1;min-width:0;text-align:center}
+.vd-dur button{width:26px;height:24px;border:0;border-radius:5px;background:transparent;color:var(--vd-fg2);font-size:16px;line-height:1;cursor:pointer}
+.vd-dur button:hover{background:color-mix(in srgb,var(--vd-fg) 8%,transparent);color:var(--vd-fg)}
+.vd-dur span{font-size:12px;font-variant-numeric:tabular-nums;color:var(--vd-fg)}
+.vd-select{width:100%;min-height:30px;padding:4px 8px;border:1px solid var(--vd-line);border-radius:8px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:12px;cursor:pointer}
+.vd-btn{appearance:none;width:100%;min-height:36px;border:1px solid var(--vd-line);border-radius:8px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:13px;font-weight:700;letter-spacing:.8px;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
+.vd-btn:hover:not(:disabled){background:color-mix(in srgb,var(--vd-fg) 7%,transparent);border-color:var(--vd-fg3)}
+.vd-btn:focus-visible{outline:2px solid var(--vd-brand);outline-offset:1px}
+.vd-btn:disabled{opacity:.45;cursor:not-allowed}
+.vd-btn-cut{border-color:rgba(245,158,11,.5);color:var(--vd-warn)}
+.vd-btn-cut:hover:not(:disabled){background:rgba(245,158,11,.13);border-color:var(--vd-warn)}
+.vd-btn-auto{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 68%,#000);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.vd-btn-auto:hover:not(:disabled){filter:brightness(1.08)}
+.vd-btn-auto.is-busy{opacity:.75;cursor:progress}
+.vd-btn-output{border-color:var(--vd-ok);color:var(--vd-ok)}
+.vd-btn-output:hover:not(:disabled){background:rgba(34,160,107,.13)}
+.vd-btn-output.is-on{background:var(--vd-ok);color:#fff}
+.vd-output-row{display:flex;gap:8px}
+.vd-output-row .vd-btn{min-height:30px;font-size:12px}
+.vd-output-hint{font-size:11px;line-height:1.45;color:var(--vd-fg3)}
+.vd-output-hint.is-error{color:var(--vd-bad)}
+.vd-output-hint.is-ok{color:var(--vd-ok)}
+.vd-progress{height:3px;border-radius:2px;background:var(--vd-line);overflow:hidden}
+.vd-progress i{display:block;height:100%;background:var(--vd-brand);animation:vd-fill linear forwards}
+@keyframes vd-fill{from{width:0}to{width:100%}}
+.vd-hint{font-size:11px;line-height:1.45;color:var(--vd-fg3)}
+.vd-kbd-hint{font-size:10.5px;line-height:1.4;color:var(--vd-fg3);padding:5px 8px;border:1px dashed var(--vd-line);border-radius:6px}
+.vd-section{margin-top:2px;border:1px solid var(--vd-line);border-radius:12px;background:var(--vd-bg2);padding:12px}
+.vd-grid-label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 2px -2px;font-size:11px;font-weight:700;letter-spacing:1.1px;color:var(--vd-fg3)}
+.vd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.vd-src{appearance:none;display:block;min-width:0;padding:8px;text-align:left;border:1px solid var(--vd-line);border-radius:12px;background:var(--vd-bg2);color:var(--vd-fg);font:inherit;cursor:pointer;transition:border-color .14s,background .14s,transform .14s}
+.vd-src:hover{border-color:var(--vd-fg3);background:var(--vd-bg)}
+.vd-src:focus-visible{outline:2px solid var(--vd-brand);outline-offset:1px}
+.vd-src.is-preview{border-color:var(--vd-ok)}
+.vd-src.is-program{border-color:var(--vd-bad)}
+.vd-src-foot .vd-tally{padding:1px 6px;border-radius:4px;border:1px solid var(--vd-line);font-size:10px;font-weight:700;color:var(--vd-fg3)}
+.vd-src.is-preview .vd-tally{color:var(--vd-ok);border-color:rgba(34,160,107,.5)}
+.vd-src.is-program .vd-tally{color:var(--vd-bad);border-color:rgba(239,68,68,.5)}
+.vd-src-name{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:5px 0 1px}
+.vd-src-name b{font-size:12px;font-weight:700;letter-spacing:.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vd-edit-input{width:120px;min-height:24px;padding:2px 6px;border:1px solid var(--vd-brand);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:12px}
+.vd-mini-btns{display:flex;gap:3px}
+.vd-mini{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--vd-line);border-radius:5px;background:transparent;color:var(--vd-fg3);font-size:12px;line-height:1;cursor:pointer}
+.vd-mini:hover:not(:disabled){border-color:var(--vd-fg3);color:var(--vd-fg)}
+.vd-mini:disabled{opacity:.35;cursor:not-allowed}
+.vd-mini.is-active{border-color:var(--vd-bad);color:var(--vd-bad)}
+.vd-mini.is-solo{border-color:var(--vd-warn);color:var(--vd-warn)}
+.vd-mixer{display:flex;align-items:center;gap:6px;margin-top:5px}
+.vd-fader{flex:1;min-width:0;height:4px;accent-color:var(--vd-brand);cursor:pointer}
+.vd-vol-num{min-width:26px;text-align:right;font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--vd-fg3)}
+.vd-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.vd-add{border-color:var(--vd-ok);color:var(--vd-ok)}
+.vd-add:hover:not(:disabled){background:rgba(34,160,107,.13);border-color:var(--vd-ok)}
+.vd-field{width:100%;min-height:30px;margin-top:6px;padding:5px 8px;border:1px solid var(--vd-line);border-radius:7px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:12px}
+.vd-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--vd-fg2);cursor:pointer}
+.vd-empty{padding:20px;text-align:center;color:var(--vd-fg3);font-size:12px}
+.vd-media{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:none;z-index:1}
+.vd-media.on{display:block}
+.vd-thumb.hasmedia .vd-thumb-grid,.vd-thumb.hasmedia .vd-thumb-name{display:none}
+.vd-media-tag{position:absolute;left:6px;top:6px;z-index:2;padding:1px 5px;border-radius:4px;background:rgba(0,0,0,.55);font-size:9px;font-weight:700;letter-spacing:.5px;color:#fff}
+.vd-set-title{display:flex;align-items:baseline;gap:6px;font-size:12px;font-weight:700;color:var(--vd-fg)}
+.vd-set-title small{font-size:10px;font-weight:400;color:var(--vd-fg3)}
+.vd-set-row{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--vd-fg2);cursor:pointer}
+.vd-set-row input{accent-color:var(--vd-brand);cursor:pointer}
+.vd-media-bar{display:flex;align-items:center;gap:5px;margin-top:5px}
+.vd-media-bar .vd-fader{flex:1}
+.vd-mini.is-on{border-color:var(--vd-brand);color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 14%,transparent)}
+.vd-src-ovbar{display:flex;align-items:center;gap:6px;padding:5px 8px;border-top:1px solid var(--vd-line);background:color-mix(in srgb,var(--vd-fg3) 6%,transparent)}
+.vd-ovch-tag{font-size:11px;color:var(--vd-fg3);letter-spacing:.5px;min-width:42px}
+.vd-set-row .vd-select{flex:1;min-width:0;max-width:170px}
+.vd-tf-row{display:flex;align-items:center;gap:6px}
+.vd-tf-row>span:first-child{min-width:64px;color:var(--vd-fg3);font-size:12px}
+.vd-tf-range{flex:1;min-width:0;accent-color:var(--vd-brand)}
+.vd-tf-val{width:58px;min-width:58px;text-align:right;font-size:11px;color:var(--vd-fg2);font-variant-numeric:tabular-nums;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);padding:2px 3px}
+.vd-tf-reset{flex:none;min-width:24px;height:24px;padding:0;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg2);font-size:13px;line-height:1;cursor:pointer}
+.vd-tf-reset:hover{border-color:var(--vd-brand);color:var(--vd-brand)}
+.vd-modal-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:16px}
+.vd-modal{width:100%;max-width:420px;max-height:88vh;overflow:auto;padding:16px 18px;border:1px solid var(--vd-line);border-radius:12px;background:var(--vd-bg);box-shadow:0 12px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px}
+.vd-modal-head{display:flex;align-items:center;gap:8px}
+.vd-modal-head h3{margin:0;font-size:15px;font-weight:700;color:var(--vd-fg)}
+.vd-modal-head .vd-spacer{flex:1}
+.vd-modal-close{padding:2px 10px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg2);color:var(--vd-fg2);cursor:pointer;font-size:14px;line-height:1.6}
+.vd-modal-close:hover{border-color:var(--vd-brand);color:var(--vd-brand)}
+.vd-modal-body{display:flex;flex-direction:column;gap:9px;padding-top:2px}
+.vd-modal-target{font-size:12px;color:var(--vd-fg3)}
+.vd-modal-divider{height:1px;background:var(--vd-line);margin:2px 0}
+.vd-upload{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.vd-slide-set{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--vd-fg3)}
+.vd-slide-set input{width:52px;min-height:24px;padding:2px 5px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:12px}
+.vd-transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;padding:7px 8px;border:1px solid var(--vd-line);border-radius:8px;background:var(--vd-bg)}
+.vd-transport-label{font-size:10.5px;font-weight:700;letter-spacing:1px;color:var(--vd-fg3);width:100%}
+.vd-transport .vd-mini{width:28px;height:26px;font-size:13px}
+.vd-transport .vd-time{font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--vd-fg2);min-width:34px;text-align:center}
+.vd-transport .vd-fader{flex:1;min-width:60px}
+.vd-transport-empty{font-size:10.5px;color:var(--vd-fg3);line-height:1.4}
+.vd-config-msg{color:var(--vd-fg2);font-size:11px;padding:5px 8px;border:1px solid var(--vd-line);border-radius:4px;background:var(--vd-bg2);word-break:break-all}
+.vd-thumb.istitle .vd-thumb-name{display:none}
+.vd-root.vd-dragover{outline:2px dashed var(--vd-brand);outline-offset:-4px}
+.vd-drop-overlay{position:absolute;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;pointer-events:none;background:color-mix(in srgb,var(--vd-brand) 12%,transparent);border:2px dashed var(--vd-brand);border-radius:8px}
+.vd-drop-overlay span{padding:10px 18px;border-radius:8px;background:var(--vd-bg2);color:var(--vd-fg);font-size:14px;font-weight:700;box-shadow:0 4px 18px rgba(0,0,0,.4)}
+.vd-title-preview{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:10px 14px;text-align:center;pointer-events:none}
+.vd-title-preview .ttp-t{font-size:15px;font-weight:800;letter-spacing:.5px;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,.75)}
+.vd-title-preview .ttp-s{font-size:11px;font-weight:600;color:#e8e8e8;text-shadow:0 2px 5px rgba(0,0,0,.75)}
+.vd-title-fields{display:flex;flex-direction:column;gap:5px;margin-top:6px}
+.vd-title-fields input{width:100%;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
+`;
+
+    function Icon({ size = 18 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        'aria-hidden': true, style: { display: 'block' },
+      },
+        h('rect', { x: 2.5, y: 4.5, width: 8, height: 11, rx: 1.6, stroke: 'currentColor', 'stroke-width': 1.7 }),
+        h('rect', { x: 13.5, y: 4.5, width: 8, height: 11, rx: 1.6, fill: 'currentColor', opacity: 0.55 }),
+        h('path', {
+          d: 'M11 10h2M12 10l-1.6-1.6M12 10l-1.6 1.6', stroke: 'currentColor',
+          'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }),
+        h('rect', { x: 3, y: 18, width: 18, height: 1.6, rx: .8, fill: 'currentColor', opacity: .45 }),
+      );
+    }
+
+    // 画面变换单行滑块：拖动 + 可键入数值 + 单项重置。
+    // 数值框用 number input：既能显示三位小数，也能直接键入精确值（键盘微调不再依赖滑块 step）。
+    function tfRow(t, src, patch, key, label, min, max, step, def, dec) {
+      const v = typeof src[key] === 'number' ? src[key] : def;
+      const shown = dec ? Number(v.toFixed(dec)) : v;
+      const numStep = dec ? Math.pow(10, -dec) : step;
+      return h('div', { className: 'vd-tf-row' },
+        h('span', null, label),
+        h('input', { type: 'range', className: 'vd-tf-range', min, max, step,
+          value: v, 'aria-label': label,
+          onChange: (e) => patch(src.id, { [key]: Number(e.target.value) }) }),
+        h('input', { type: 'number', className: 'vd-tf-val', min, max, step: numStep,
+          value: shown, 'aria-label': label,
+          onChange: (e) => {
+            const nv = e.target.value === '' ? def : Number(e.target.value);
+            if (!isNaN(nv)) patch(src.id, { [key]: Math.max(min, Math.min(max, nv)) });
+          } }),
+        h('button', { type: 'button', className: 'vd-tf-reset', title: t('resetOne') + ' ' + label,
+          'aria-label': t('resetOne') + ' ' + label,
+          onClick: () => patch(src.id, { [key]: def }) }, '↺'));
+    }
+    function Thumb({ source, badge, playing, mediaTime, loop, onDuration, onEnded, muted, volume }) {
+      if (!source) return h('div', { className: 'vd-thumb' });
+      const kind = source.mediaKind || '';
+      // 面板缩略图也实时反映变换+裁剪（输出页同样应用），让编辑时即刻可见。
+      var tsc = (typeof source.transformScale === 'number' && source.transformScale > 0) ? source.transformScale : 1;
+      var tx = (typeof source.transformX === 'number') ? source.transformX : 0;
+      var ty = (typeof source.transformY === 'number') ? source.transformY : 0;
+      var top = (typeof source.transformOpacity === 'number') ? source.transformOpacity : 100;
+      var cl = (typeof source.transformCropL === 'number') ? source.transformCropL : 0;
+      var cr = (typeof source.transformCropR === 'number') ? source.transformCropR : 0;
+      var ct = (typeof source.transformCropT === 'number') ? source.transformCropT : 0;
+      var cb = (typeof source.transformCropB === 'number') ? source.transformCropB : 0;
+      var cap = function (v) { return Math.max(0, Math.min(50, v)); };
+      var tfStyle = {
+        transform: 'translate(' + (tx / 4) + '%,' + (ty / 4) + '%) scale(' + tsc + ')',
+        opacity: String(Math.max(0, Math.min(100, top)) / 100),
+        clipPath: 'inset(' + cap(ct) + '% ' + cap(cr) + '% ' + cap(cb) + '% ' + cap(cl) + '%)',
+        transition: 'transform 130ms linear,opacity 130ms linear,clip-path 130ms linear'
+      };
+      // 面板运行在 DSH Web GUI 的 origin，媒体文件由本地服务(18760)提供，必须拼成绝对地址。
+      const url = source.mediaUrl ? OUTPUT_ORIGIN + source.mediaUrl : '';
+      const hasMedia = (kind === 'image' || kind === 'video') && !!url;
+      const cls = 'vd-thumb' + (hasMedia ? ' hasmedia' : '') + (source.kind === 'TITLE' ? ' istitle' : '');
+      const mediaTag = kind === 'image' ? t('mediaImage') : kind === 'video' ? t('mediaVideo') : '';
+      return h('div', { className: cls, style: { '--vd-src': source.color } },
+        source.kind !== 'TITLE'
+          ? h('div', { className: 'vd-thumb-fallback', style: Object.assign({ background: 'linear-gradient(145deg,color-mix(in srgb,' + (source.color || '#3f6fd8') + ' 58%,#101114),#101114 78%)' }, tfStyle) })
+          : null,
+        h('div', { className: 'vd-thumb-grid' }),
+        hasMedia && kind === 'image'
+          ? h('img', { className: 'vd-media on', src: url, alt: '', style: tfStyle })
+          : hasMedia && kind === 'video'
+            ? h('video', {
+              className: 'vd-media on', src: url, style: tfStyle,
+              muted: muted !== false, // 默认静音（预览/源卡片）；节目总线未输出时可传 false 发声
+              volume: (typeof volume === 'number' && volume >= 0 && volume <= 1) ? volume : 1,
+              playsInline: true,
+              loop: !!loop,
+              onLoadedMetadata: onDuration ? (e) => onDuration(e.target.duration) : undefined,
+              onEnded: onEnded && !loop ? () => onEnded() : undefined,
+              ref: (node) => {
+                if (!node) return;
+                try {
+                  // 主动同步静音/音量（React 对 volume 这类 DOM property 更新不可靠），须在 play 前设好。
+                  node.muted = muted !== false;
+                  if (typeof volume === 'number' && volume >= 0 && volume <= 1) node.volume = volume;
+                  if (typeof mediaTime === 'number' && Math.abs(node.currentTime - mediaTime) > 0.6) node.currentTime = mediaTime;
+                  if (playing) { const p = node.play(); if (p && p.catch) p.catch(() => {}); }
+                  else node.pause();
+                } catch (_) { /* ignore */ }
+              },
+            })
+            : null,
+        hasMedia ? h('div', { className: 'vd-media-tag' }, mediaTag) : null,
+        source.kind === 'TITLE' ? h('div', { className: 'vd-title-preview' },
+          h('div', { className: 'ttp-t' }, source.titleText || t('titleSource')),
+          h('div', { className: 'ttp-s' }, source.subtitleText || ''),
+        ) : null,
+        badge ? h('div', { className: 'vd-thumb-badge' }, badge) : null,
+        h('div', { className: 'vd-thumb-name' }, source.name),
+      );
+    }
+
+    function SourceFoot({ source, tally, hotkey }) {
+      return h('div', { className: 'vd-src-foot' },
+        h('b', null, tally),
+        h('span', null, (hotkey ? '[' + hotkey + '] ' : '') + t('input') + ' ' + source.id),
+      );
+    }
+
+    function pad2(n) { return n < 10 ? '0' + n : String(n); }
+    function fmtTime(sec) {
+      const total = Math.max(0, Math.floor(Number(sec) || 0));
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return pad2(m) + ':' + pad2(s);
+    }
+    function transLabel(key) {
+      return t('trans' + key.charAt(0).toUpperCase() + key.slice(1));
+    }
+
+    function DirectorPanel() {
+      const initialCfgRef = useRef('unset');
+      if (initialCfgRef.current === 'unset') {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null'); } catch (e) { saved = null; }
+        initialCfgRef.current = validConfig(saved) ? saved : null;
+      }
+      const initCfg = initialCfgRef.current;
+      if (initCfg) {
+        const maxId = initCfg.sources.reduce((m, x) => Math.max(m, x.id), 0);
+        if (maxId + 1 > nextSourceId) nextSourceId = maxId + 1;
+        if ((Number(initCfg.nextSourceId) || 0) > nextSourceId) nextSourceId = Number(initCfg.nextSourceId);
+      }
+      const [sources, setSources] = useState(() => initCfg
+        ? initCfg.sources.map((s) => Object.assign({}, s))
+        : INITIAL_SOURCES.map((s) => Object.assign({}, s)));
+      const [program, setProgram] = useState(() => initCfg
+        ? (initCfg.sources.some((s) => s.id === initCfg.program) ? initCfg.program : initCfg.sources[0].id)
+        : 1);
+      const [preview, setPreview] = useState(() => initCfg
+        ? (initCfg.sources.some((s) => s.id === initCfg.preview)
+            ? initCfg.preview
+            : (initCfg.sources.find((s) => s.id !== program) || initCfg.sources[0]).id)
+        : 2);
+      const [duration, setDuration] = useState(() => initCfg && typeof initCfg.duration === 'number' ? initCfg.duration : 3);
+      const [transition, setTransition] = useState(() => initCfg && TRANSITIONS.indexOf(initCfg.transition) >= 0 ? initCfg.transition : 'fade');
+      const [transitionId, setTransitionId] = useState(0);
+      const [transitioning, setTransitioning] = useState(false);
+      const [editingId, setEditingId] = useState(null);
+      const [editValue, setEditValue] = useState('');
+      const [outputOpen, setOutputOpen] = useState(false);
+      // 面板 WebView 无自动播放豁免：首次用户交互前，PGM 视频静音播放（保证画面/进度正常），
+      // 首次交互后解锁有声，避免浏览器拦截有声自动播放导致静默无声。
+      const [audioUnlocked, setAudioUnlocked] = useState(false);
+      const [outputOpening, setOutputOpening] = useState(false);
+      const [outputInfo, setOutputInfo] = useState('');
+      const [outputError, setOutputError] = useState(false);
+      // 媒体：上传中标记 / 轮播设置
+      const [mediaBusy, setMediaBusy] = useState(false);
+      const [mediaStatus, setMediaStatus] = useState('');
+      const [mediaStatusIsError, setMediaStatusIsError] = useState(false);
+      const dropBusyRef = useRef(0); // 并发拖入：正在注册的文件数，归零才解除 busy
+      const [slideEnabled, setSlideEnabled] = useState(() => !!(initCfg && initCfg.slideEnabled));
+      const [slideInterval, setSlideInterval] = useState(() => initCfg && typeof initCfg.slideInterval === 'number' ? initCfg.slideInterval : 5);
+      const [configMsg, setConfigMsg] = useState('');
+      // Host 磁盘校正完成前不自动写 Host，避免首屏默认配置覆盖磁盘上已保存的配置。
+      const hostInitRef = useRef(false);
+      const [pgmDuration, setPgmDuration] = useState(0);
+      const [pvDuration, setPvDuration] = useState(0);
+      const [settingsId, setSettingsId] = useState(null);
+      const [helpOpen, setHelpOpen] = useState(false);
+      const [ovChannels, setOvChannels] = useState(() => normalizeOvChannels(initCfg && initCfg.ovChannels));
+      const [dragOver, setDragOver] = useState(false);
+
+      const fileInputRef = useRef(null);
+      const configFileRef = useRef(null);
+      const targetSourceRef = useRef(null);
+      const slideTimerRef = useRef(null);
+      const timerRef = useRef(null);
+      const durationMapRef = useRef({}); // 每个视频源的真实时长，供循环取模与 seek 使用
+      const openedRef = useRef(false);
+      const openingRef = useRef(false);
+      const panelRef = useRef(null);
+      const sourcesRef = useRef(sources); sourcesRef.current = sources;
+      const programRef = useRef(program); programRef.current = program;
+      const previewRef = useRef(preview); previewRef.current = preview;
+      const durationRef = useRef(duration); durationRef.current = duration;
+      const settingsIdRef = useRef(settingsId); settingsIdRef.current = settingsId;
+      const helpOpenRef = useRef(helpOpen); helpOpenRef.current = helpOpen;
+      const ovChannelsRef = useRef(ovChannels); ovChannelsRef.current = ovChannels;
+      const transitioningRef = useRef(transitioning); transitioningRef.current = transitioning;
+      const transitionIdRef = useRef(0); transitionIdRef.current = transitionId;
+      // 字幕源占用节目通道时，底层画面保持上一次的普通节目源，继续播放。
+      const lastNonTitleProgramRef = useRef(initCfg
+        ? (initCfg.sources.some((s) => s.id === initCfg.program && s.kind !== 'TITLE') ? initCfg.program
+          : (initCfg.sources.find((s) => s.kind !== 'TITLE') || initCfg.sources[0]).id)
+        : 1);
+
+      useEffect(() => () => {
+        if (timerRef.current) clearTimeout(timerRef.current);
+        // 输出窗口是独立 Edge kiosk 进程，不应随面板刷新/卸载而关闭。
+        // 只有顶栏「关闭输出」按钮（closeOutput）才真正关闭它；面板重新挂载时
+        // 由 /status 恢复 openedRef。这样刷新面板不会中断导播输出。
+      }, []);
+
+      // 首次用户交互解锁面板音频：在此之前 PGM 静音播放（规避 Chromium 有声自动播放拦截）。
+      useEffect(() => {
+        if (audioUnlocked) return undefined;
+        const unlock = () => setAudioUnlocked(true);
+        const opts = { capture: true, once: true };
+        window.addEventListener('pointerdown', unlock, opts);
+        window.addEventListener('keydown', unlock, opts);
+        return () => {
+          window.removeEventListener('pointerdown', unlock, opts);
+          window.removeEventListener('keydown', unlock, opts);
+        };
+      }, [audioUnlocked]);
+
+      // 配置自动保存：localStorage + Host 磁盘双写（媒体文件本体由 Host 保存，不写入配置）。
+      useEffect(() => {
+        const cfg = serializeConfig({
+          sources, program, preview, duration, transition,
+          slideEnabled, slideInterval, nextSourceId, ovChannels,
+        });
+        try { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch (e) { /* storage unavailable or full */ }
+        if (hostInitRef.current) {
+          fetch(OUTPUT_ORIGIN + '/config', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cfg),
+          }).catch(() => {});
+        }
+      }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels]);
+
+      // 启动异步校正：从 Host 磁盘恢复（localStorage 在 dsh-app://app 下可能不持久）。
+      // 用 initCfg.savedAt（首屏捕获、尚未被自动保存 effect 覆盖）比较，谁新用谁。
+      useEffect(() => {
+        let cancelled = false;
+        fetch(OUTPUT_ORIGIN + '/config')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((cfg) => {
+            if (cancelled) return;
+            const localSavedAt = (initCfg && typeof initCfg.savedAt === 'number') ? initCfg.savedAt : -1;
+            const hostNewer = cfg && validConfig(cfg) && typeof cfg.savedAt === 'number' && cfg.savedAt > localSavedAt;
+            if (hostNewer) {
+              const maxId = cfg.sources.reduce((m, x) => Math.max(m, x.id), 0);
+              if (maxId + 1 > nextSourceId) nextSourceId = maxId + 1;
+              if ((Number(cfg.nextSourceId) || 0) > nextSourceId) nextSourceId = Number(cfg.nextSourceId);
+              setSources(cfg.sources.map((x) => Object.assign({}, x)));
+              setProgram(cfg.sources.some((x) => x.id === cfg.program) ? cfg.program : cfg.sources[0].id);
+              const restoredPreviewHost = cfg.sources.some((x) => x.id === cfg.preview) ? cfg.preview : (cfg.sources.find((x) => x.id !== cfg.program) || cfg.sources[0]).id;
+              setPreview(restoredPreviewHost);
+              prevPreviewIdRef.current = restoredPreviewHost;
+              setDuration(typeof cfg.duration === 'number' ? cfg.duration : 3);
+              setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
+              setSlideEnabled(!!cfg.slideEnabled);
+              setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
+              const migrated = migrateOvChannels(cfg, normalizeOvChannels(cfg.ovChannels));
+              setOvChannels(migrated.channels);
+              if (migrated.migrated) setConfigMsg(t('configMigrated'));
+              const nonTitle = cfg.sources.find((x) => x.id === cfg.program && x.kind !== 'TITLE')
+                || cfg.sources.find((x) => x.kind !== 'TITLE') || cfg.sources[0];
+              lastNonTitleProgramRef.current = nonTitle.id;
+              setConfigMsg(t('configLoaded'));
+            }
+            hostInitRef.current = true;
+            const finalCfg = hostNewer ? cfg : serializeConfig({
+              sources, program, preview, duration, transition,
+              slideEnabled, slideInterval, nextSourceId, ovChannels,
+            });
+            fetch(OUTPUT_ORIGIN + '/config', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(finalCfg),
+            }).catch(() => {});
+          })
+          .catch(() => { hostInitRef.current = true; });
+        return () => { cancelled = true; };
+      }, []);
+
+      // 配置提示几秒后自动消失，避免旧消息误导。
+      useEffect(() => {
+        if (!configMsg) return;
+        const id = setTimeout(() => setConfigMsg(''), 5000);
+        return () => clearTimeout(id);
+      }, [configMsg]);
+
+      // 媒体/拖入反馈几秒后自动消失（错误提示保留久一点，便于用户看清）。
+      useEffect(() => {
+        if (!mediaStatus) return;
+        const id = setTimeout(() => setMediaStatus(''), mediaStatusIsError ? 6000 : 4000);
+        return () => clearTimeout(id);
+      }, [mediaStatus, mediaStatusIsError]);
+
+      const programSource = sources.find((s) => s.id === program) || null;
+      const previewSource = sources.find((s) => s.id === preview) || null;
+      const settingsSource = settingsId === null ? null : (sources.find((s) => s.id === settingsId) || null);
+      const pvHasVideo = !!(previewSource && previewSource.kind !== 'TITLE' && previewSource.mediaKind === 'video' && previewSource.mediaUrl);
+      const programIsTitle = !!(programSource && programSource.kind === 'TITLE');
+      const baseProgramSource = programIsTitle
+        ? (sources.find((s) => s.id === lastNonTitleProgramRef.current) || null)
+        : programSource;
+      const anySolo = sources.some((s) => s.solo);
+      const pgmMuted = !baseProgramSource || baseProgramSource.muted || (anySolo && !baseProgramSource.solo);
+      const pgmVolume = pgmMuted ? 0 : (baseProgramSource ? baseProgramSource.volume : 0);
+      // 记录最近一个非字幕的节目源：字幕源切到节目时底层画面保持它继续播放。
+      useEffect(() => {
+        const src = sourcesRef.current.find((s) => s.id === program);
+        if (src && src.kind !== 'TITLE') lastNonTitleProgramRef.current = program;
+      }, [program]);
+      // 切换节目源/媒体后先清零时长，等待新视频 onLoadedMetadata 回填，避免进度条沿用上一个视频的时长。
+      // 字幕源占用节目时，监视器/控制栏跟随底层画面源，时长也应随底图重置。
+      useEffect(() => { setPgmDuration(0); }, [baseProgramSource && baseProgramSource.id, baseProgramSource && baseProgramSource.mediaUrl]);
+      useEffect(() => { setPvDuration(0); }, [previewSource && previewSource.id, previewSource && previewSource.mediaUrl]);
+
+      // 每个源可单独设置：切到节目后自动播放 / 从头重播。
+      // 目标源是视频且带媒体时，按该源设置决定 mediaPlaying / mediaTime。
+      useEffect(() => {
+        const src = sourcesRef.current.find((s) => s.id === program);
+        if (!src || src.mediaKind !== 'video' || !src.mediaUrl) return;
+        const patch = {};
+        if (src.autoReplay) { patch.mediaTime = 0; patch.mediaPlaying = true; }
+        else if (src.autoPlay) { patch.mediaPlaying = true; }
+        if (Object.keys(patch).length) patchSource(src.id, patch);
+      }, [program]);
+
+      // 源变成预览时自动停止播放：CUT/AUTO 后从节目退到预览的源、以及手动点选成为预览的源，
+      // 都定格画面并停声。首次挂载（含从配置恢复）跳过，避免误停初始预览源。
+      const prevPreviewIdRef = useRef(preview);
+      useEffect(() => {
+        if (prevPreviewIdRef.current === preview) return;
+        prevPreviewIdRef.current = preview;
+        // 数字键可能把当前节目源选成预览（p===v）；节目源必须继续播，绝不停它。
+        if (preview === programRef.current) return;
+        const src = sourcesRef.current.find((s) => s.id === preview);
+        // 字幕源占用节目时，底图源虽退到预览，仍要继续为字幕画面播放，不能停。
+        if (programRef.current !== null && sourcesRef.current.find((s) => s.id === programRef.current)) {
+          const pgm = sourcesRef.current.find((s) => s.id === programRef.current);
+          if (pgm && pgm.kind === 'TITLE' && src && src.id === lastNonTitleProgramRef.current) return;
+        }
+        if (src && src.mediaKind === 'video' && src.mediaPlaying) {
+          patchSource(src.id, { mediaPlaying: false });
+        }
+      }, [preview]);
+
+      // 计算真正推送给输出页的状态：节目是字幕源时，画面用底层源 + 叠加字幕文字。
+      function effectiveOutput(src) {
+        const isTitle = !!(src && src.kind === 'TITLE');
+        const base = isTitle
+          ? (sourcesRef.current.find((s) => s.id === lastNonTitleProgramRef.current) || null)
+          : src;
+        const anySoloNow = sourcesRef.current.some((s) => s.solo);
+        const muted = !base || base.muted || (anySoloNow && !base.solo);
+        return {
+          base,
+          id: base ? base.id : 0,
+          name: base ? base.name : '',
+          color: base ? base.color : '#3f6fd8',
+          overlayEnabled: isTitle,
+          overlayTitle: isTitle ? (src.titleText || '') : '',
+          overlaySubtitle: isTitle ? (src.subtitleText || '') : '',
+          volume: muted ? 0 : (base ? base.volume : 0),
+          muted,
+          mediaKind: base ? base.mediaKind || '' : '',
+          mediaUrl: base ? base.mediaUrl || '' : '',
+          mediaTime: base ? base.mediaTime || 0 : 0,
+          mediaPlaying: base ? !!base.mediaPlaying : false,
+          mediaLoop: base ? !!base.mediaLoop : false,
+          transformScale: base && typeof base.transformScale === 'number' ? base.transformScale : 1,
+          transformX: base && typeof base.transformX === 'number' ? base.transformX : 0,
+          transformY: base && typeof base.transformY === 'number' ? base.transformY : 0,
+          transformOpacity: base && typeof base.transformOpacity === 'number' ? base.transformOpacity : 100,
+          transformCropL: base && typeof base.transformCropL === 'number' ? base.transformCropL : 0,
+          transformCropR: base && typeof base.transformCropR === 'number' ? base.transformCropR : 0,
+          transformCropT: base && typeof base.transformCropT === 'number' ? base.transformCropT : 0,
+          transformCropB: base && typeof base.transformCropB === 'number' ? base.transformCropB : 0,
+        };
+      }
+
+      // 叠加层：所有启用叠加的源（含字幕源）按序号排好序，铺在节目底图之上。
+      function buildChannelOverlays() {
+        const cur = sourcesRef.current || [];
+        const byId = {};
+        cur.forEach((s) => { byId[s.id] = s; });
+        return (ovChannelsRef.current || []).map((ch) => {
+          const src = byId[ch.sourceId] || null;
+          const kind = !src ? 'none'
+            : (src.kind === 'TITLE' ? 'title' : (src.mediaKind === 'image' ? 'image' : src.mediaKind === 'video' ? 'video' : 'none'));
+          return {
+            ch: ch.id, on: !!ch.on && !!src, ver: ch.ver || 0, anim: ch.anim || 'fade',
+            kind,
+            title: src && src.kind === 'TITLE' ? (src.titleText || '') : '',
+            subtitle: src && src.kind === 'TITLE' ? (src.subtitleText || '') : '',
+            url: src ? (src.mediaUrl || '') : '',
+            mediaTime: src ? (src.mediaTime || 0) : 0,
+            mediaPlaying: src ? !!src.mediaPlaying : false,
+            mediaLoop: src ? !!src.mediaLoop : false,
+            transformScale: src && typeof src.transformScale === 'number' ? src.transformScale : 1,
+            transformX: src && typeof src.transformX === 'number' ? src.transformX : 0,
+            transformY: src && typeof src.transformY === 'number' ? src.transformY : 0,
+            transformOpacity: src && typeof src.transformOpacity === 'number' ? src.transformOpacity : 100,
+            transformCropL: src && typeof src.transformCropL === 'number' ? src.transformCropL : 0,
+            transformCropR: src && typeof src.transformCropR === 'number' ? src.transformCropR : 0,
+            transformCropT: src && typeof src.transformCropT === 'number' ? src.transformCropT : 0,
+            transformCropB: src && typeof src.transformCropB === 'number' ? src.transformCropB : 0,
+            z: ch.id,
+          };
+        });
+      }
+      // 通道变化轻推送：绕开 syncOutput 的转场守卫，保证上屏/下屏即时生效（P1-1）。
+      function pushOverlaysNow(nextList) {
+        if (!openedRef.current) return;
+        const byId = {};
+        const cur = sourcesRef.current || [];
+        cur.forEach((s) => { byId[s.id] = s; });
+        const overlays = (nextList || []).map((ch) => {
+          const src = byId[ch.sourceId] || null;
+          const kind = !src ? 'none' : (src.kind === 'TITLE' ? 'title' : (src.mediaKind === 'image' ? 'image' : src.mediaKind === 'video' ? 'video' : 'none'));
+          return { ch: ch.id, on: !!ch.on && !!src, ver: ch.ver || 0, anim: ch.anim || 'fade', kind,
+            title: src && src.kind === 'TITLE' ? (src.titleText || '') : '',
+            subtitle: src && src.kind === 'TITLE' ? (src.subtitleText || '') : '',
+            url: src ? (src.mediaUrl || '') : '', mediaTime: src ? (src.mediaTime || 0) : 0,
+            mediaPlaying: src ? !!src.mediaPlaying : false, mediaLoop: src ? !!src.mediaLoop : false, z: ch.id,
+            transformScale: src && typeof src.transformScale === 'number' ? src.transformScale : 1,
+            transformX: src && typeof src.transformX === 'number' ? src.transformX : 0,
+            transformY: src && typeof src.transformY === 'number' ? src.transformY : 0,
+            transformOpacity: src && typeof src.transformOpacity === 'number' ? src.transformOpacity : 100,
+            transformCropL: src && typeof src.transformCropL === 'number' ? src.transformCropL : 0,
+            transformCropR: src && typeof src.transformCropR === 'number' ? src.transformCropR : 0,
+            transformCropT: src && typeof src.transformCropT === 'number' ? src.transformCropT : 0,
+            transformCropB: src && typeof src.transformCropB === 'number' ? src.transformCropB : 0 };
+        });
+        postStateHTTP({ overlays });
+      }
+      // 每个源卡片下方的通道按钮：点它把该源投到对应通道；该通道已是该源且上屏则下屏。
+      // 一个源可同时上屏到多个通道（通道之间互不影响）。
+      function sendSourceToChannel(sourceId, chId) {
+        setOvChannels((list) => {
+          const src = sourcesRef.current.find((s) => s.id === sourceId);
+          const anim = (src && OV_ANIMS.indexOf(src.ovAnim) >= 0) ? src.ovAnim : 'fade';
+          const next = list.map((c) => {
+            if (c.id !== chId) return c;
+            if (c.sourceId === sourceId) return Object.assign({}, c, { on: !c.on, ver: (c.ver || 0) + 1 });
+            return Object.assign({}, c, { sourceId: sourceId, on: true, anim: anim, ver: (c.ver || 0) + 1 });
+          });
+          pushOverlaysNow(next);
+          return next;
+        });
+      }
+      // 转场模块里的通道按钮：切换某通道的上屏/下屏（仅对已指定源的通道生效）。
+      function toggleChannelOn(chId) {
+        setOvChannels((list) => {
+          const next = list.map((c) => {
+            if (c.id !== chId || !c.sourceId) return c;
+            return Object.assign({}, c, { on: !c.on, ver: (c.ver || 0) + 1 });
+          });
+          pushOverlaysNow(next);
+          return next;
+        });
+      }
+
+      // 把当前完整导播状态推送到输出页（输出页每 500ms 轮询 /state）。
+      const syncOutput = useCallback(() => {
+        // 关键：不再用 openedRef 当推送守卫。输出窗口是独立 kiosk 进程，面板刷新/重载后
+        // openedRef 会归零，但窗口仍开着；若用它守卫会导致所有状态（节目/裁剪/叠加）
+        // 永久停止推送。推送到 Host /state 本身无害——窗口开着就会通过轮询/SSE 读到最新。
+        if (transitioningRef.current) return;
+        const out = effectiveOutput(programSource);
+        postStateHTTP({
+          id: out.id, name: out.name, color: out.color,
+          fs: t('fullscreen'), tag: t('outputTag'),
+          transition, transitionId, transitionDur: duration * 1000,
+          overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
+          overlays: buildChannelOverlays(),
+          volume: out.volume, muted: out.muted,
+          mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
+          mediaTime: out.mediaTime, mediaPlaying: out.mediaPlaying, mediaLoop: out.mediaLoop,
+          transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
+          transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+        });
+      }, [
+        programSource && programSource.id, programSource && programSource.kind,
+        programSource && programSource.name, programSource && programSource.titleText,
+        programSource && programSource.subtitleText, programSource && programSource.color, t,
+        transition, transitionId, duration,
+        baseProgramSource && baseProgramSource.id, baseProgramSource && baseProgramSource.name,
+        baseProgramSource && baseProgramSource.volume,
+        baseProgramSource && baseProgramSource.muted, baseProgramSource && baseProgramSource.mediaKind,
+        baseProgramSource && baseProgramSource.mediaUrl, baseProgramSource && baseProgramSource.mediaTime,
+        baseProgramSource && baseProgramSource.mediaPlaying, baseProgramSource && baseProgramSource.mediaLoop,
+        baseProgramSource && baseProgramSource.transformScale, baseProgramSource && baseProgramSource.transformX,
+        baseProgramSource && baseProgramSource.transformY, baseProgramSource && baseProgramSource.transformOpacity,
+        baseProgramSource && baseProgramSource.transformCropL, baseProgramSource && baseProgramSource.transformCropR,
+        baseProgramSource && baseProgramSource.transformCropT, baseProgramSource && baseProgramSource.transformCropB,
+        anySolo,
+        sources, ovChannels, // 叠加通道的上屏/下屏/源/动画变化需要重推
+      ]);
+      useEffect(() => { syncOutput(); }, [syncOutput]);
+
+      // 面板刷新后 openedRef 归零，但输出窗口是独立 Edge kiosk 进程，刷新不影响它。
+      // 挂载时查询 Host 的真实开关状态并恢复；否则 syncOutput 的守卫会跳过所有状态推送
+      // （含裁剪/变换/叠加通道），表现为"调了没反应"。
+      useEffect(() => {
+        let cancelled = false;
+        let timer = null;
+        const check = () => {
+          if (cancelled) return;
+          fetch(OUTPUT_ORIGIN + '/status').then((r) => r.json()).then((info) => {
+            if (cancelled) return;
+            if (openedRef.current) { if (timer) clearInterval(timer); return; }
+            if (info && info.open === true) {
+              openedRef.current = true;
+              setOutputOpen(true);
+              setOutputError(false);
+              if (timer) clearInterval(timer);
+              syncOutput();
+            }
+          }).catch(() => {});
+        };
+        check();
+        // 服务可能在面板挂载时还没起来；持续重试直到检测到输出窗口或卸载
+        timer = setInterval(check, 2000);
+        return () => { cancelled = true; if (timer) clearInterval(timer); };
+      }, []);
+
+      async function openOutput() {
+        if (openedRef.current || openingRef.current) return;
+        openingRef.current = true;
+        setOutputOpening(true);
+        let launched = false, target = 'primary';
+        try {
+          try {
+            const r = await fetch(OUTPUT_ORIGIN + '/ping');
+            if (!r.ok) throw new Error('ping failed');
+          } catch (_) {
+            setOutputError(true);
+            setOutputInfo(t('hostUnreachable'));
+            return;
+          }
+          const out = effectiveOutput(programSource);
+          await postStateHTTP({
+            closed: false,
+            id: out.id, name: out.name, color: out.color,
+            fs: t('fullscreen'), tag: t('outputTag'), closedText: t('closedText'),
+            transition, transitionId, transitionDur: duration * 1000,
+            overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
+            overlays: buildChannelOverlays(),
+            volume: out.volume, muted: out.muted,
+            mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
+            mediaTime: out.mediaTime, mediaPlaying: out.mediaPlaying, mediaLoop: out.mediaLoop,
+            transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
+            transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+          });
+          const lang = navigator.language || 'zh-CN';
+          try {
+            const r = await fetch(OUTPUT_ORIGIN + '/open?lang=' + encodeURIComponent(lang), { method: 'POST' });
+            if (r.ok) {
+              const info = await r.json().catch(() => ({}));
+              launched = info.ok === true;
+              target = info.target || 'primary';
+            }
+          } catch (_) { /* handled below */ }
+          if (!launched) {
+            setOutputError(true);
+            setOutputInfo(t('outputOpenError'));
+            await postStateHTTP({ closed: true });
+            return;
+          }
+          openedRef.current = true;
+          setOutputOpen(true);
+          setOutputError(false);
+          setOutputInfo(target === 'secondary' ? t('outputInfo') : t('outputInfoPrimary'));
+        } finally {
+          openingRef.current = false;
+          setOutputOpening(false);
+        }
+      }
+
+      function closeOutput() {
+        fetch(OUTPUT_ORIGIN + '/close', { method: 'POST' }).catch(() => {});
+        const out = effectiveOutput(programSource);
+        postStateHTTP({
+          closed: true, overlayEnabled: false, overlays: [],
+          mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
+          mediaTime: out.mediaTime, mediaPlaying: out.mediaPlaying, mediaLoop: out.mediaLoop,
+        });
+        openedRef.current = false;
+        setOutputOpen(false);
+        setOutputInfo('');
+      }
+
+      // ---- 导播动作（用 ref 读取最新值，供快捷键稳定调用）----
+      function performCut() {
+        if (transitioningRef.current) return;
+        const p = programRef.current, v = previewRef.current;
+        if (p === v) return;
+        setProgram(v);
+        setPreview(p);
+      }
+
+      function performAuto() {
+        if (transitioningRef.current) return;
+        const p = programRef.current, v = previewRef.current;
+        if (p === v) return;
+        const nextId = transitionIdRef.current + 1;
+        const target = sourcesRef.current.find((s) => s.id === v) || null;
+        setTransitioning(true);
+        transitioningRef.current = true;
+        setTransitionId(nextId);
+        transitionIdRef.current = nextId;
+        // 转场一开始就通知输出页：目标节目已画到切入层并播放动画，与面板进度条同步。
+        // 关键：不能用 openedRef 守卫。输出窗口是独立 kiosk 进程，面板刷新/DSH 重启后 openedRef
+        // 归零但窗口仍开着；若用它守卫，这一条「转场启动」信号会被跳过，表现为 AUTO 切换
+        // 没按选的转场动画播放（动画延迟到切换结束才可能触发，甚至因 id/tid 已相同而不播）。
+        // 推到 Host /state 本身无害，窗口开着就会通过 SSE/轮询读到并立即播动画。
+        if (target) {
+          const out = effectiveOutput(target);
+          postStateHTTP({
+            id: out.id, name: out.name, color: out.color,
+            transition, transitionId: nextId, transitionDur: durationRef.current * 1000,
+            overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
+            overlays: buildChannelOverlays(),
+            volume: out.volume, muted: out.muted,
+            mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
+            // 按底层源的单独设置预判：切入即播 / 从头重播，不必等转场动画结束。
+            mediaTime: out.base && out.base.autoReplay ? 0 : (out.mediaTime || 0),
+            mediaPlaying: !!(out.base && (out.base.mediaPlaying || out.base.autoPlay || out.base.autoReplay)),
+            mediaLoop: out.mediaLoop,
+            transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
+            transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+          });
+        }
+        timerRef.current = setTimeout(() => {
+          setProgram(v);
+          setPreview(p);
+          setTransitioning(false);
+          transitioningRef.current = false;
+          timerRef.current = null;
+        }, durationRef.current * 1000);
+      }
+
+      function performSelect(index) {
+        const list = sourcesRef.current;
+        if (list[index]) setPreview(list[index].id);
+      }
+
+      const actionsRef = useRef({});
+      actionsRef.current = { cut: performCut, auto: performAuto, select: performSelect };
+
+      useEffect(() => {
+        function onKey(e) {
+          if (e.key === 'Escape') {
+            if (helpOpenRef.current) setHelpOpen(false);
+            if (settingsIdRef.current !== null) setSettingsId(null);
+            return;
+          }
+          if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat) return;
+          if (settingsIdRef.current !== null) return; // 设置弹窗打开时不触发切换快捷键
+          if (helpOpenRef.current) return; // 帮助弹窗打开时不触发切换快捷键
+          const target = e.target;
+          const tag = (target && target.tagName || '').toLowerCase();
+          if (tag === 'input' || tag === 'textarea' || tag === 'select' || (target && target.isContentEditable)) return;
+          // 焦点在按钮/链接/标签等可交互元素上时，交给元素自身处理（空格/回车应激活按钮）。
+          if (target && target.closest && target.closest('button,a,label,[role=button]')) return;
+          const active = document.activeElement;
+          if (active && active !== document.body && active !== panelRef.current
+            && panelRef.current && !panelRef.current.contains(active)) return;
+          if (active && active !== document.body && active !== panelRef.current
+            && active.closest && active.closest('button,a,label,[role=button]')) return;
+          if (!panelRef.current || panelRef.current.offsetParent === null) return;
+          if (e.code === 'Space') { e.preventDefault(); actionsRef.current.cut(); return; }
+          if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); actionsRef.current.auto(); return; }
+          const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || '');
+          if (m) { e.preventDefault(); actionsRef.current.select(Number(m[1]) - 1); return; }
+        }
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+      }, []);
+
+      // ---- 输入源管理 ----
+      function addSource(kind) {
+        setSources((list) => {
+          const id = nextSourceId++;
+          const isTitle = kind === 'TITLE';
+          const src = {
+            id, name: (isTitle ? t('titleSource') + ' ' : 'INPUT ') + id, kind: isTitle ? 'TITLE' : 'CAM',
+            color: colorAt(list.length), volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false,
+            overlayEnabled: isTitle, overlayZ: isTitle ? 100 : 10,
+            transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, ovAnim: 'fade',
+            transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0,
+          };
+          if (isTitle) { src.titleText = t('overlayTitle'); src.subtitleText = ''; }
+          return list.concat([src]);
+        });
+      }
+
+      function removeSource(id) {
+        const cur = sourcesRef.current;
+        if (cur.length <= 1) return;
+        // 删除参与 AUTO 的源时先取消转场，避免回调把已删除 id 写回 program。
+        if (transitioningRef.current) {
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = null;
+          setTransitioning(false);
+          transitioningRef.current = false;
+        }
+        const removed = cur.find((s) => s.id === id);
+        if (removed && removed.mediaUrl) fetch(OUTPUT_ORIGIN + removed.mediaUrl, { method: 'DELETE' }).catch(() => {});
+        delete durationMapRef.current[id];
+        const next = cur.filter((s) => s.id !== id);
+        // 字幕源占用节目时，底层画面用 lastNonTitle 指向的源；删掉它必须换底图，否则输出黑屏。
+        if (lastNonTitleProgramRef.current === id) {
+          const fallback = next.find((s) => s.kind !== 'TITLE') || next[0];
+          lastNonTitleProgramRef.current = fallback ? fallback.id : 1;
+        }
+        setSources(next);
+        setOvChannels((list) => list.map((c) => (c.sourceId === id ? Object.assign({}, c, { sourceId: null, on: false, ver: (c.ver || 0) + 1 }) : c)));
+        if (settingsId === id) setSettingsId(null);
+        const wasProgram = programRef.current === id;
+        const wasPreview = previewRef.current === id;
+        if (wasProgram) setProgram(next[0].id);
+        if (wasPreview) {
+          const cand = next.find((s) => s.id !== (wasProgram ? next[0].id : programRef.current));
+          setPreview((cand || next[0]).id);
+        }
+      }
+
+      function moveSource(id, delta) {
+        setSources((list) => {
+          const i = list.findIndex((s) => s.id === id);
+          const j = i + delta;
+          if (i < 0 || j < 0 || j >= list.length) return list;
+          const copy = list.slice();
+          const tmp = copy[i]; copy[i] = copy[j]; copy[j] = tmp;
+          return copy;
+        });
+      }
+
+      function startEdit(src) {
+        setEditingId(src.id);
+        setEditValue(src.name);
+      }
+
+      function commitRename(id) {
+        const name = editValue.trim();
+        if (name) setSources((list) => list.map((s) => (s.id === id ? Object.assign({}, s, { name }) : s)));
+        setEditingId(null); setSettingsId(null);
+      }
+
+      function patchSource(id, patch) {
+        setSources((list) => list.map((s) => (s.id === id ? Object.assign({}, s, patch) : s)));
+      }
+      // 改源的投屏动画：同步更新该源已占用的所有通道，让已上屏画面立即用新动画。
+      function setSourceAnim(id, anim) {
+        const a = OV_ANIMS.indexOf(anim) >= 0 ? anim : 'fade';
+        patchSource(id, { ovAnim: a });
+        setOvChannels((list) => {
+          let changed = false;
+          const next = list.map((c) => {
+            if (c.sourceId !== id || c.anim === a) return c;
+            changed = true;
+            return Object.assign({}, c, { anim: a, ver: (c.ver || 0) + 1 });
+          });
+          if (changed) pushOverlaysNow(next);
+          return next;
+        });
+      }
+
+      // ---- 媒体（图片/视频）----
+      function pickMedia(id) {
+        targetSourceRef.current = id;
+        if (fileInputRef.current) { fileInputRef.current.value = ''; fileInputRef.current.click(); }
+      }
+
+      // 把一个本地文件注册到 Host 媒体服务，返回 { kind, info }；不支持的格式抛 code='unsupported'。
+      // 文件选择与拖入添加共用，保证原路径直连/大文件流式上传的行为一致。
+      async function registerMedia(file) {
+        const ext = String(file.name || '').toLowerCase().split('.').pop();
+        const mimeGuess = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml',
+          mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime', mkv: 'video/x-matroska', avi: 'video/x-msvideo' };
+        let mime = file.type || '';
+        let kind = mime.indexOf('image/') === 0 ? 'image' : mime.indexOf('video/') === 0 ? 'video' : '';
+        if (!kind && mimeGuess[ext]) { kind = mimeGuess[ext].indexOf('image/') === 0 ? 'image' : 'video'; mime = mimeGuess[ext]; }
+        if (!kind) { const err = new Error('unsupported'); err.code = 'unsupported'; throw err; }
+        // 本地使用：优先用文件原始磁盘路径，不复制文件。
+        // DSH preload 暴露 __DSH_HOST_PATHS__.pathFor(file)（Electron webUtils.getPathForFile）。
+        let info;
+        let originalPath = '';
+        try {
+          const hp = window.__DSH_HOST_PATHS__;
+          if (hp && typeof hp.pathFor === 'function') originalPath = hp.pathFor(file) || '';
+        } catch (_) { /* 不可用则回退上传 */ }
+        if (originalPath) {
+          try {
+            const pr = await fetch(OUTPUT_ORIGIN + '/media/path', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ path: originalPath, mime }),
+            });
+            const pj = await pr.json().catch(() => ({}));
+            if (pj.ok) info = pj; // 原路径直连成功
+          } catch (_) { /* 注册失败则回退上传 */ }
+        }
+        if (!info) {
+          // 兜底：拿不到原始路径时流式上传（File 直接交给 fetch，不 arrayBuffer，避免大文件 OOM）。
+          const r = await fetch(OUTPUT_ORIGIN + '/media/upload?name=' + encodeURIComponent(file.name) + '&mime=' + encodeURIComponent(mime), {
+            method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+          });
+          info = await r.json().catch(() => ({}));
+        }
+        if (!info.ok) throw new Error('upload failed');
+        return { kind, info };
+      }
+
+      async function onMediaChosen(e) {
+        const file = e.target.files && e.target.files[0];
+        const id = targetSourceRef.current;
+        e.target.value = '';
+        if (!file || !id) { targetSourceRef.current = null; return; }
+        setMediaBusy(true);
+        setMediaStatus(t('mediaLoading'));
+        setMediaStatusIsError(false);
+        try {
+          const { kind, info } = await registerMedia(file);
+          const src = sourcesRef.current.find((x) => x.id === id);
+          if (src && src.mediaUrl) fetch(OUTPUT_ORIGIN + src.mediaUrl, { method: 'DELETE' }).catch(() => {});
+          patchSource(id, {
+            mediaKind: kind, mediaUrl: info.url, mediaName: file.name,
+            mediaPlaying: false, mediaTime: 0, mediaLoop: false,
+          });
+          setMediaStatus('');
+        } catch (err) { setMediaStatus(err && err.code === 'unsupported' ? t('unsupportedFormat') : t('uploadFail')); setMediaStatusIsError(true); }
+        finally { setMediaBusy(false); }
+      }
+
+      // 拖入文件：每个文件新建一个输入源（图片/视频），不覆盖现有源。
+      async function addSourceFromFile(file) {
+        dropBusyRef.current++;
+        setMediaBusy(true);
+        setMediaStatus(t('mediaLoading'));
+        setMediaStatusIsError(false);
+        try {
+          const { kind, info } = await registerMedia(file);
+          const id = nextSourceId++;
+          // 文件名去扩展名并 trim；用 Array.from 避免截断 Unicode 代理对。
+          let name = Array.from(String(file.name || '').replace(/\.[^.]+$/, '').trim()).slice(0, 40).join('');
+          if (!name) name = t('input') + ' ' + id;
+          const src = {
+            id, name, kind: kind === 'image' ? 'IMAGE' : 'VIDEO',
+            color: colorAt(Math.max(0, id - 5)), volume: 80, muted: false, solo: false,
+            autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10,
+            transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, ovAnim: 'fade',
+            transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0,
+            mediaKind: kind, mediaUrl: info.url, mediaName: file.name,
+            mediaPlaying: false, mediaTime: 0, mediaLoop: false,
+          };
+          setSources((list) => list.concat([src]));
+          setMediaStatus(t('dropAdded') + ': ' + name);
+        } catch (err) {
+          setMediaStatus(err && err.code === 'unsupported' ? t('unsupportedFormat') : t('uploadFail'));
+          setMediaStatusIsError(true);
+        } finally {
+          dropBusyRef.current--;
+          if (dropBusyRef.current <= 0) { dropBusyRef.current = 0; setMediaBusy(false); }
+        }
+      }
+
+      function onDragOver(e) {
+        if (!e.dataTransfer) return;
+        if (e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') < 0) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDragOver(true);
+      }
+      function onDragLeave(e) {
+        // 只有当指针真正离开面板根元素时才清除高亮（忽略子元素间移动）。
+        if (panelRef.current && e.relatedTarget && panelRef.current.contains(e.relatedTarget)) return;
+        setDragOver(false);
+      }
+      function onDrop(e) {
+        if (!e.dataTransfer) return;
+        targetSourceRef.current = null;
+        const files = e.dataTransfer.files;
+        if (!files || !files.length) { setDragOver(false); return; }
+        e.preventDefault();
+        setDragOver(false);
+        Array.prototype.forEach.call(files, (f) => { addSourceFromFile(f); });
+      }
+
+      function togglePlay(id) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        if (!s || s.mediaKind !== 'video') return;
+        patchSource(id, { mediaPlaying: !s.mediaPlaying });
+      }
+
+      function toggleLoop(id) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        if (!s) return;
+        patchSource(id, { mediaLoop: !s.mediaLoop });
+      }
+
+      function clearMedia(id) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        if (s && s.mediaUrl) fetch(OUTPUT_ORIGIN + s.mediaUrl, { method: 'DELETE' }).catch(() => {});
+        delete durationMapRef.current[id];
+        setPgmDuration(0); setPvDuration(0);
+        patchSource(id, { mediaKind: '', mediaUrl: '', mediaName: '', mediaPlaying: false, mediaTime: 0, mediaLoop: false });
+      }
+
+      function stopMedia(id) {
+        patchSource(id, { mediaPlaying: false, mediaTime: 0 });
+      }
+
+      function replayMedia(id) {
+        // 从头播放：进度归零并保持播放状态。
+        patchSource(id, { mediaTime: 0, mediaPlaying: true });
+      }
+
+      function seekMedia(id, value) {
+        patchSource(id, { mediaTime: Math.max(0, Number(value) || 0) });
+      }
+
+      function endMedia(id) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        const dur = durationMapRef.current[id];
+        patchSource(id, { mediaPlaying: false, mediaTime: (typeof dur === 'number' && dur > 0) ? dur : (s ? s.mediaTime : 0) });
+      }
+
+      // 视频播放进度：每 250ms 累加所有正在播放的视频源时间。
+      const lastTickRef = useRef(Date.now());
+      useEffect(() => {
+        const id = setInterval(() => {
+          const now = Date.now();
+          const dt = (now - lastTickRef.current) / 1000;
+          lastTickRef.current = now;
+          setSources((list) => {
+            let changed = false;
+            const next = list.map((s) => {
+              if (s.mediaKind === 'video' && s.mediaPlaying) {
+                changed = true;
+                var mt = (s.mediaTime || 0) + dt;
+                var dur = durationMapRef.current[s.id];
+                if (s.mediaLoop && typeof dur === 'number' && dur > 0) mt = mt % dur;
+                return Object.assign({}, s, { mediaTime: mt });
+              }
+              return s;
+            });
+            return changed ? next : list;
+          });
+        }, 250);
+        return () => clearInterval(id);
+      }, []);
+
+      // 显示某路源为节目（供轮播调用）。
+      function showAsProgram(id) {
+        const cur = programRef.current;
+        if (id === cur) return;
+        setProgram(id);
+        setPreview(cur);
+      }
+
+      // 图片轮播：定时把节目切到下一张图片源。
+      useEffect(() => {
+        if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
+        if (!slideEnabled) return;
+        const tick = () => {
+          const list = sourcesRef.current.filter((s) => s.mediaKind === 'image' && s.mediaUrl);
+          if (list.length < 2) return;
+          const cur = programRef.current;
+          const i = list.findIndex((s) => s.id === cur);
+          showAsProgram(list[(i + 1) % list.length].id);
+        };
+        slideTimerRef.current = setInterval(tick, Math.max(1, slideInterval) * 1000);
+        return () => { if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; } };
+      }, [slideEnabled, slideInterval]);
+
+      function reset() {
+        if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+        sourcesRef.current.forEach((s) => { if (s.mediaUrl) fetch(OUTPUT_ORIGIN + s.mediaUrl, { method: 'DELETE' }).catch(() => {}); });
+        nextSourceId = 5;
+        lastNonTitleProgramRef.current = 1;
+        durationMapRef.current = {};
+        setPgmDuration(0); setPvDuration(0);
+        setSources(INITIAL_SOURCES.map((s) => Object.assign({}, s)));
+        setTransitioning(false);
+        transitioningRef.current = false;
+        setProgram(1); setPreview(2); setDuration(3); setTransition('fade'); setTransitionId(0);
+        setEditingId(null); setSettingsId(null);
+        setSlideEnabled(false); setSlideInterval(5);
+        setOvChannels(defaultOvChannels());
+        if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+
+      function exportConfig() {
+        const cfg = serializeConfig({
+          sources, program, preview, duration, transition,
+          slideEnabled, slideInterval, nextSourceId, ovChannels,
+        });
+        try {
+          const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = 'vmix-director-config.json';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          setConfigMsg(t('configSaved'));
+        } catch (e) { setConfigMsg(t('configInvalid')); }
+      }
+
+      async function importConfig(e) {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const cfg = JSON.parse(await file.text());
+          if (!validConfig(cfg)) { setConfigMsg(t('configInvalid')); }
+          else {
+            const maxId = cfg.sources.reduce((m, x) => Math.max(m, x.id), 0);
+            nextSourceId = Math.max(maxId + 1, Number(cfg.nextSourceId) || 0);
+            setSources(cfg.sources.map((x) => Object.assign({}, x)));
+            setProgram(cfg.sources.some((x) => x.id === cfg.program) ? cfg.program : cfg.sources[0].id);
+            const restoredPreviewImport = cfg.sources.some((x) => x.id === cfg.preview) ? cfg.preview : (cfg.sources[1] ? cfg.sources[1].id : cfg.sources[0].id);
+            setPreview(restoredPreviewImport);
+            prevPreviewIdRef.current = restoredPreviewImport;
+            setDuration(typeof cfg.duration === 'number' ? cfg.duration : 3);
+            setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
+            setSlideEnabled(!!cfg.slideEnabled);
+            setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
+            const migratedImport = migrateOvChannels(cfg, normalizeOvChannels(cfg.ovChannels));
+            setOvChannels(migratedImport.channels);
+            const ovMigrated = migratedImport.migrated;
+            setEditingId(null); setSettingsId(null);
+            if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+            if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
+            setTransitioning(false); transitioningRef.current = false;
+            // 显式持久化一次，确保提升后的 nextSourceId 立即写入（自动保存 effect 仅依赖 state）。
+            const restoredProgram = cfg.sources.some((x) => x.id === cfg.program) ? cfg.program : cfg.sources[0].id;
+            const restoredPreview = cfg.sources.some((x) => x.id === cfg.preview)
+              ? cfg.preview : (cfg.sources.find((x) => x.id !== restoredProgram) || cfg.sources[0]).id;
+            try {
+              localStorage.setItem(CONFIG_KEY, JSON.stringify(serializeConfig({
+                sources: cfg.sources, program: restoredProgram, preview: restoredPreview,
+                duration: cfg.duration, transition: cfg.transition,
+                slideEnabled: cfg.slideEnabled, slideInterval: cfg.slideInterval, nextSourceId, ovChannels: migratedImport.channels,
+              })));
+            } catch (e) { /* storage unavailable */ }
+            const nonTitle = cfg.sources.find((x) => x.id === cfg.program && x.kind !== 'TITLE')
+              || cfg.sources.find((x) => x.kind !== 'TITLE') || cfg.sources[0];
+            lastNonTitleProgramRef.current = nonTitle.id;
+            const missing = [];
+            for (const x of cfg.sources) {
+              if (x.mediaUrl) {
+                try {
+                  const r = await fetch(OUTPUT_ORIGIN + x.mediaUrl, { headers: { Range: 'bytes=0-0' } });
+                  if (!r.ok && r.status !== 206) missing.push(x.name);
+                } catch (e2) { missing.push(x.name); }
+              }
+            }
+            setConfigMsg(t('configLoaded') + (ovMigrated ? ' ' + t('configMigrated') : '') + (missing.length ? ' ' + t('mediaMissing') + missing.join('、') : ''));
+          }
+        } catch (err) { setConfigMsg(t('configInvalid')); }
+        e.target.value = '';
+      }
+
+      function renderSourceCard(source, index) {
+        const isProgram = source.id === program;
+        const isPreview = source.id === preview;
+        const cls = 'vd-src' + (isProgram ? ' is-program' : isPreview ? ' is-preview' : '');
+        return h('div', {
+          key: source.id, className: cls,
+          onClick: () => { if (!isProgram) setPreview(source.id); },
+        },
+          h(Thumb, { source, badge: source.kind === 'TITLE' ? t('titleSource') : source.kind === 'IMAGE' ? t('kindImage') : source.kind === 'VIDEO' ? t('kindVideo') : source.kind, playing: source.mediaPlaying, mediaTime: source.mediaTime, loop: source.mediaLoop,
+            onDuration: source.mediaKind === 'video' ? (d) => { durationMapRef.current[source.id] = d; } : undefined }),
+          h('div', { className: 'vd-src-name' },
+            editingId === source.id
+              ? h('input', {
+                className: 'vd-edit-input', value: editValue, 'aria-label': t('edit'),
+                autoFocus: true,
+                onChange: (e) => setEditValue(e.target.value),
+                onKeyDown: (e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') commitRename(source.id);
+                  else if (e.key === 'Escape') setEditingId(null);
+                },
+                onBlur: () => commitRename(source.id),
+              })
+              : h('b', null, source.name),
+            h('div', { className: 'vd-mini-btns' },
+              h('button', {
+                type: 'button', className: 'vd-mini', title: t('edit'), 'aria-label': t('edit'),
+                onClick: (e) => { e.stopPropagation(); startEdit(source); },
+              }, '✎'),
+              h('button', {
+                type: 'button', className: 'vd-mini', title: t('moveUp'), 'aria-label': t('moveUp'),
+                disabled: index === 0,
+                onClick: (e) => { e.stopPropagation(); moveSource(source.id, -1); },
+              }, '↑'),
+              h('button', {
+                type: 'button', className: 'vd-mini', title: t('moveDown'), 'aria-label': t('moveDown'),
+                disabled: index === sources.length - 1,
+                onClick: (e) => { e.stopPropagation(); moveSource(source.id, 1); },
+              }, '↓'),
+              h('button', {
+                type: 'button', className: 'vd-mini' + (settingsId === source.id ? ' is-on' : ''), title: t('settings'), 'aria-label': t('settings') + ' ' + source.name,
+                onClick: (e) => { e.stopPropagation(); setSettingsId(settingsId === source.id ? null : source.id); },
+              }, '⚙'),
+              h('button', {
+                type: 'button', className: 'vd-mini', title: t('remove'), 'aria-label': t('remove'),
+                disabled: sources.length <= 1,
+                onClick: (e) => { e.stopPropagation(); removeSource(source.id); },
+              }, '×'),
+            ),
+          ),
+          h(SourceFoot, { source, tally: isProgram ? 'PGM' : isPreview ? 'PVW' : '—', hotkey: index < 9 ? index + 1 : null }),
+          h('div', { className: 'vd-src-ovbar', onClick: (e) => e.stopPropagation() },
+            h('span', { className: 'vd-ovch-tag' }, t('ovChannels')),
+            ovChannels.map((ch) => {
+              const isMine = ch.sourceId === source.id && !!ch.on;
+              return h('button', {
+                key: ch.id, type: 'button', className: 'vd-mini' + (isMine ? ' is-on' : ''),
+                title: t('channel') + ' ' + ch.id + (isMine ? ' · ' + t('chOff') : ' · ' + t('chOn')),
+                'aria-label': t('channel') + ' ' + ch.id + ' ' + source.name + ' · ' + (isMine ? t('chOff') : t('chOn')),
+                'aria-pressed': isMine,
+                onClick: () => sendSourceToChannel(source.id, ch.id),
+              }, String(ch.id));
+            })),
+          source.kind === 'TITLE' ? h('div', { className: 'vd-title-fields', onClick: (e) => e.stopPropagation() },
+            h('input', { value: source.titleText || '', placeholder: t('overlayTitle'), 'aria-label': t('overlayTitle'), maxLength: 60, onChange: (e) => patchSource(source.id, { titleText: e.target.value }) }),
+            h('input', { value: source.subtitleText || '', placeholder: t('overlaySubtitle'), 'aria-label': t('overlaySubtitle'), maxLength: 120, onChange: (e) => patchSource(source.id, { subtitleText: e.target.value }) }),
+          ) : h('div', { className: 'vd-mixer', onClick: (e) => e.stopPropagation() },
+            h('button', {
+              type: 'button', className: 'vd-mini' + (source.muted ? ' is-active' : ''),
+              title: t('mute'), 'aria-label': t('mute') + ' ' + source.name,
+              onClick: () => patchSource(source.id, { muted: !source.muted }),
+            }, 'M'),
+            h('input', {
+              className: 'vd-fader', type: 'range', min: 0, max: 100, value: source.volume,
+              'aria-label': t('volume') + ' ' + source.name,
+              onChange: (e) => patchSource(source.id, { volume: Number(e.target.value) }),
+            }),
+            h('span', { className: 'vd-vol-num' }, source.volume),
+            h('button', {
+              type: 'button', className: 'vd-mini' + (source.solo ? ' is-solo' : ''),
+              title: t('solo'), 'aria-label': t('solo') + ' ' + source.name,
+              onClick: () => patchSource(source.id, { solo: !source.solo }),
+            }, 'S'),
+          ),
+          source.kind !== 'TITLE' ? h('div', { className: 'vd-media-bar', onClick: (e) => e.stopPropagation() },
+            h('button', {
+              type: 'button', className: 'vd-mini', title: t('uploadMedia'), 'aria-label': t('uploadMedia') + ' ' + source.name,
+              disabled: mediaBusy && targetSourceRef.current === source.id,
+              onClick: () => pickMedia(source.id),
+            }, mediaBusy && targetSourceRef.current === source.id ? '⏳' : '📁'),
+            h('span', { className: 'vd-vol-num', style: { minWidth: 0, flex: 1, textAlign: 'left' } },
+              source.mediaKind === 'image' ? t('mediaImage')
+                : source.mediaKind === 'video' ? t('mediaVideo')
+                  : t('mediaNone')),
+            source.mediaKind === 'video' ? h('button', {
+              type: 'button', className: 'vd-mini' + (source.mediaPlaying ? ' is-on' : ''),
+              title: source.mediaPlaying ? t('pause') : t('play'), 'aria-label': (source.mediaPlaying ? t('pause') : t('play')) + ' ' + source.name,
+              onClick: () => togglePlay(source.id),
+            }, source.mediaPlaying ? '⏸' : '▶') : null,
+            source.mediaKind ? h('button', {
+              type: 'button', className: 'vd-mini' + (source.mediaLoop ? ' is-on' : ''),
+              title: t('loop'), 'aria-label': t('loop') + ' ' + source.name,
+              onClick: () => toggleLoop(source.id),
+            }, '↻') : null,
+            source.mediaKind ? h('button', {
+              type: 'button', className: 'vd-mini', title: t('clearMedia'), 'aria-label': t('clearMedia') + ' ' + source.name,
+              onClick: () => clearMedia(source.id),
+            }, '×') : null,
+          ) : null,
+
+        );
+      }
+
+      return h('div', {
+        className: 'vd-root' + (dragOver ? ' vd-dragover' : ''), ref: panelRef,
+        onDragOver: onDragOver, onDragLeave: onDragLeave, onDrop: onDrop,
+      },
+        dragOver ? h('div', { className: 'vd-drop-overlay', key: 'vd-drop' }, h('span', null, t('dropOver'))) : null,
+        h('style', { key: 'vd-styles' }, STYLES),
+        h('div', { className: 'vd-top' },
+          h('div', { className: 'vd-title' }, t('label'), h('small', null, t('title'))),
+          h('div', { className: 'vd-spacer' }),
+          h('button', { type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' }, onClick: () => setHelpOpen(true), title: t('help'), 'aria-label': t('help'), 'aria-haspopup': 'dialog', 'aria-expanded': helpOpen }, '❓'),
+          h('button', { type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' }, onClick: reset }, t('reset')),
+          h('button', {
+            type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' },
+            onClick: exportConfig, title: t('configHint'),
+          }, t('exportConfig')),
+          h('button', {
+            type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' },
+            onClick: () => configFileRef.current && configFileRef.current.click(), title: t('configHint'),
+          }, t('importConfig')),
+          h('button', {
+            type: 'button',
+            className: 'vd-btn' + (outputOpen ? ' is-on' : ''),
+            style: { width: 'auto', padding: '0 10px' },
+            onClick: outputOpen ? closeOutput : openOutput,
+            disabled: outputOpening,
+          }, outputOpening ? '…' : (outputOpen ? t('closeOutput') : t('output'))),
+        ),
+        h('div', { className: 'vd-buses' },
+          h('section', { className: 'vd-bus pvw' },
+            h('div', { className: 'vd-bus-head' }, h('span', { className: 'vd-dot' }), t('preview')),
+            h('div', { className: 'vd-bus-body' },
+              h(Thumb, {
+                source: previewSource,
+                playing: previewSource && previewSource.mediaPlaying,
+                mediaTime: previewSource && previewSource.mediaTime,
+                loop: previewSource && previewSource.mediaLoop,
+                onDuration: previewSource && previewSource.mediaKind === 'video' ? (d) => { setPvDuration(d || 0); durationMapRef.current[previewSource.id] = d; } : undefined,
+                onEnded: previewSource && previewSource.mediaKind === 'video' ? () => endMedia(previewSource.id) : undefined,
+              }),
+              h(SourceFoot, { source: previewSource || { id: 0 }, tally: 'PVW' }),
+              // 预览播放控制栏：只控制预览源本地预看，不影响输出页（输出页只跟节目走）。
+              h('div', { className: 'vd-transport' },
+                h('span', { className: 'vd-transport-label' }, t('previewTransport')),
+                previewSource && previewSource.kind === 'TITLE'
+                  ? h('span', { className: 'vd-transport-empty' }, t('titleSource'))
+                  : (pvHasVideo ? [
+                      h('button', { key: 'play', type: 'button', className: 'vd-mini' + (previewSource.mediaPlaying ? ' is-on' : ''), title: previewSource.mediaPlaying ? t('pause') : t('play'), 'aria-label': previewSource.mediaPlaying ? t('pause') : t('play'), onClick: () => togglePlay(previewSource.id) }, previewSource.mediaPlaying ? '⏸' : '▶'),
+                      h('button', { key: 'stop', type: 'button', className: 'vd-mini', title: t('stop'), 'aria-label': t('stop'), onClick: () => stopMedia(previewSource.id) }, '⏹'),
+                      h('button', { key: 'replay', type: 'button', className: 'vd-mini', title: t('replay'), 'aria-label': t('replay'), onClick: () => replayMedia(previewSource.id) }, '⟲'),
+                      h('span', { key: 'time', className: 'vd-time' }, fmtTime(Math.floor(previewSource.mediaTime || 0))),
+                      h('input', { key: 'seek', className: 'vd-fader', type: 'range', min: 0, max: Math.max(1, Math.floor(pvDuration || 0)), step: 1, value: Math.min(Math.floor(previewSource.mediaTime || 0), Math.floor(pvDuration || 0) || 0), 'aria-label': t('seek'), 'aria-valuetext': fmtTime(Math.floor(previewSource.mediaTime || 0)) + ' / ' + fmtTime(Math.floor(pvDuration || 0)), disabled: !pvDuration || pvDuration <= 0, onChange: (e) => seekMedia(previewSource.id, e.target.value) }),
+                      h('span', { key: 'dur', className: 'vd-time' }, fmtTime(Math.floor(pvDuration || 0))),
+                      h('button', { key: 'loop', type: 'button', className: 'vd-mini' + (previewSource.mediaLoop ? ' is-on' : ''), title: t('loop'), 'aria-label': t('loop'), onClick: () => toggleLoop(previewSource.id) }, '↻'),
+                      h('button', { key: 'clear', type: 'button', className: 'vd-mini', title: t('clearMedia'), 'aria-label': t('clearMedia'), onClick: () => clearMedia(previewSource.id) }, '×'),
+                    ] : h('button', { type: 'button', className: 'vd-mini', title: t('uploadMedia'), 'aria-label': t('uploadMedia'), disabled: (mediaBusy && targetSourceRef.current === (previewSource && previewSource.id)) || !previewSource, onClick: () => { if (previewSource) pickMedia(previewSource.id); } }, mediaBusy && targetSourceRef.current === (previewSource && previewSource.id) ? '⏳' : '📁')),
+                !pvHasVideo && !(previewSource && previewSource.kind === 'TITLE')
+                  ? h('span', { className: 'vd-transport-empty' }, t('noPvVideo'))
+                  : null,
+              ),
+            ),
+          ),
+          h('section', { className: 'vd-ctl' },
+            h('div', { className: 'vd-ctl-label' }, t('transition')),
+            h('select', {
+              className: 'vd-select', value: transition, 'aria-label': t('transition'),
+              onChange: (e) => setTransition(e.target.value),
+            }, TRANSITIONS.map((key) => h('option', { key, value: key }, transLabel(key)))),
+            h('div', { className: 'vd-ctl-label' }, t('duration')),
+            h('div', { className: 'vd-dur' },
+              h('button', { type: 'button', 'aria-label': t('durationDown'), onClick: () => setDuration((d) => Math.max(1, d - 1)), disabled: transitioning }, '−'),
+              h('span', null, duration + ' ' + t('durationUnit')),
+              h('button', { type: 'button', 'aria-label': t('durationUp'), onClick: () => setDuration((d) => Math.min(8, d + 1)), disabled: transitioning }, '+'),
+            ),
+            h('button', { type: 'button', className: 'vd-btn vd-btn-cut', onClick: performCut, disabled: transitioning }, t('cut')),
+            h('button', {
+              type: 'button',
+              className: 'vd-btn vd-btn-auto' + (transitioning ? ' is-busy' : ''),
+              onClick: performAuto,
+              disabled: transitioning,
+            }, transitioning ? t('auto') + ' …' : t('auto')),
+            transitioning ? h('div', { className: 'vd-progress' },
+              h('i', { style: { animationDuration: duration + 's' } }),
+            ) : null,
+            h('div', { className: 'vd-ctl-label' }, t('channel') + ' ' + t('chOn')),
+            h('div', { className: 'vd-ctl-ov' },
+              ovChannels.map((ch) => {
+                const chSrc = ch.sourceId ? (sources.find((s) => s.id === ch.sourceId) || null) : null;
+                const isOn = !!ch.on && !!chSrc;
+                return h('button', {
+                  key: ch.id, type: 'button',
+                  className: 'vd-mini' + (isOn ? ' is-on' : ''),
+                  title: t('channel') + ' ' + ch.id + ' · ' + (chSrc ? (chSrc.name || '') : t('noSource')) + ' · ' + (isOn ? t('chOff') : t('chOn')),
+                  'aria-label': t('channel') + ' ' + ch.id + ' · ' + (chSrc ? (chSrc.name || '') : t('noSource')) + ' · ' + (isOn ? t('chOff') : t('chOn')),
+                  'aria-pressed': isOn,
+                  disabled: !chSrc,
+                  onClick: () => toggleChannelOn(ch.id),
+                }, String(ch.id));
+              }),
+            ),
+            outputOpen ? h('div', { className: 'vd-output-hint' }, t('fullscreenHint')) : null,
+            h('div', { className: 'vd-output-hint' + (outputError ? ' is-error' : '') },
+              outputInfo || t('outputHint')),
+            mediaStatus ? h('div', { className: 'vd-output-hint' + (mediaStatusIsError ? ' is-error' : ' is-ok') }, mediaStatus) : null,
+          ),
+          h('section', { className: 'vd-bus pgm' },
+            h('div', { className: 'vd-bus-head' }, h('span', { className: 'vd-dot' }), t('program')),
+            h('div', { className: 'vd-bus-body' },
+              h(Thumb, {
+                source: baseProgramSource,
+                playing: baseProgramSource && baseProgramSource.mediaPlaying,
+                mediaTime: baseProgramSource && baseProgramSource.mediaTime,
+                loop: baseProgramSource && baseProgramSource.mediaLoop,
+                // 节目在面板里发声：仅当输出窗口未打开、节目未静音、且用户已交互（解锁自动播放）时发声。
+                muted: !!(outputOpen || pgmMuted || !audioUnlocked),
+                volume: pgmVolume / 100,
+                onDuration: baseProgramSource && baseProgramSource.mediaKind === 'video' ? (d) => { setPgmDuration(d || 0); durationMapRef.current[baseProgramSource.id] = d; } : undefined,
+                onEnded: baseProgramSource && baseProgramSource.mediaKind === 'video' ? () => endMedia(baseProgramSource.id) : undefined,
+              }),
+              h(SourceFoot, { source: baseProgramSource || { id: 0 }, tally: programIsTitle ? t('titleSource') + ' · PGM' : 'PGM' }),
+              h('div', { className: 'vd-mixer' },
+                h('span', { className: 'vd-ctl-label' }, t('masterVolume')),
+                h('input', {
+                  className: 'vd-fader', type: 'range', min: 0, max: 100,
+                  value: baseProgramSource ? baseProgramSource.volume : 0,
+                  'aria-label': t('masterVolume'),
+                  onChange: (e) => { if (baseProgramSource) patchSource(baseProgramSource.id, { volume: Number(e.target.value) }); },
+                }),
+                h('span', { className: 'vd-vol-num' }, pgmMuted ? t('mute') : pgmVolume),
+              ),
+              // 节目播放控制栏：直接控制当前节目视频的播放/暂停/停止/循环/进度/导入。
+              h('div', { className: 'vd-transport' },
+                h('span', { className: 'vd-transport-label' }, t('programTransport')),
+                baseProgramSource && baseProgramSource.mediaKind === 'video' && baseProgramSource.mediaUrl ? [
+                  h('button', {
+                    key: 'play', type: 'button',
+                    className: 'vd-mini' + (baseProgramSource.mediaPlaying ? ' is-on' : ''),
+                    title: baseProgramSource.mediaPlaying ? t('pause') : t('play'),
+                    'aria-label': baseProgramSource.mediaPlaying ? t('pause') : t('play'),
+                    onClick: () => togglePlay(baseProgramSource.id),
+                  }, baseProgramSource.mediaPlaying ? '⏸' : '▶'),
+                  h('button', {
+                    key: 'stop', type: 'button', className: 'vd-mini',
+                    title: t('stop'), 'aria-label': t('stop'),
+                    onClick: () => stopMedia(baseProgramSource.id),
+                  }, '⏹'),
+                  h('button', {
+                    key: 'replay', type: 'button', className: 'vd-mini',
+                    title: t('replay'), 'aria-label': t('replay'),
+                    onClick: () => replayMedia(baseProgramSource.id),
+                  }, '⟲'),
+                  h('span', { key: 'time', className: 'vd-time' }, fmtTime(Math.floor(baseProgramSource.mediaTime || 0))),
+                  h('input', {
+                    key: 'seek', className: 'vd-fader', type: 'range',
+                    min: 0, max: Math.max(1, Math.floor(pgmDuration || 0)), step: 1,
+                    value: Math.min(Math.floor(baseProgramSource.mediaTime || 0), Math.floor(pgmDuration || 0) || 0),
+                    'aria-label': t('seek'),
+                    'aria-valuetext': fmtTime(Math.floor(baseProgramSource.mediaTime || 0)) + ' / ' + fmtTime(Math.floor(pgmDuration || 0)),
+                    disabled: !pgmDuration || pgmDuration <= 0,
+                    onChange: (e) => seekMedia(baseProgramSource.id, e.target.value),
+                  }),
+                  h('span', { key: 'dur', className: 'vd-time' }, fmtTime(Math.floor(pgmDuration || 0))),
+                  h('button', {
+                    key: 'loop', type: 'button',
+                    className: 'vd-mini' + (baseProgramSource.mediaLoop ? ' is-on' : ''),
+                    title: t('loop'), 'aria-label': t('loop'),
+                    onClick: () => toggleLoop(baseProgramSource.id),
+                  }, '↻'),
+                  h('button', {
+                    key: 'clear', type: 'button', className: 'vd-mini',
+                    title: t('clearMedia'), 'aria-label': t('clearMedia'),
+                    onClick: () => clearMedia(baseProgramSource.id),
+                  }, '×'),
+                ] : h('button', {
+                  type: 'button', className: 'vd-mini',
+                  title: t('uploadMedia'), 'aria-label': t('uploadMedia'),
+                  disabled: (mediaBusy && targetSourceRef.current === (baseProgramSource && baseProgramSource.id)) || !baseProgramSource,
+                  onClick: () => { if (baseProgramSource) pickMedia(baseProgramSource.id); },
+                }, mediaBusy && targetSourceRef.current === (baseProgramSource && baseProgramSource.id) ? '⏳' : '📁'),
+                !(baseProgramSource && baseProgramSource.mediaKind === 'video' && baseProgramSource.mediaUrl)
+                  ? h('span', { className: 'vd-transport-empty' }, t('noPgmVideo'))
+                  : null,
+              ),
+            ),
+          ),
+        ),
+        h('section', { className: 'vd-section' },
+          h('div', { className: 'vd-section-head' },
+            h('div', { className: 'vd-grid-label' }, h('span', null, t('mixer') + ' · ' + t('input'))),
+            h('div', { style: { display: 'flex', gap: 6 } },
+              h('button', { type: 'button', className: 'vd-btn vd-add', style: { width: 'auto', minHeight: 28, padding: '0 10px', fontSize: 12 }, onClick: () => addSource('CAM') }, '+ ' + t('addInput')),
+              h('button', { type: 'button', className: 'vd-btn vd-add', style: { width: 'auto', minHeight: 28, padding: '0 10px', fontSize: 12 }, onClick: () => addSource('TITLE') }, '+ ' + t('addTitle')),
+            ),
+          ),
+          h('div', { className: 'vd-hint', style: { margin: '2px 2px 8px' } }, t('titleHint') + ' ' + t('dropHint')),
+          sources.length
+            ? h('div', { className: 'vd-grid' }, sources.map(renderSourceCard))
+            : h('div', { className: 'vd-empty' }, t('noInputs')),
+        ),
+        h('section', { className: 'vd-section' },
+          h('div', { className: 'vd-grid-label' }, h('span', null, t('slideShow'))),
+          h('label', { className: 'vd-check' },
+            h('input', {
+              type: 'checkbox', checked: slideEnabled,
+              onChange: (e) => setSlideEnabled(e.target.checked),
+            }),
+            slideEnabled ? t('slideStop') : t('slideStart'),
+          ),
+          h('div', { className: 'vd-slide-set' },
+            h('span', null, t('slideInterval')),
+            h('input', {
+              type: 'number', min: 1, max: 60, value: slideInterval,
+              'aria-label': t('slideInterval'),
+              onChange: (e) => setSlideInterval(Math.max(1, Math.min(60, Number(e.target.value) || 1))),
+            }),
+          ),
+        ),
+        h('input', {
+          ref: fileInputRef, type: 'file', accept: 'image/*,video/*',
+          style: { display: 'none' }, 'aria-label': t('selectMedia'),
+          onChange: onMediaChosen,
+        }),
+        h('input', {
+          ref: configFileRef, type: 'file', accept: '.json,application/json',
+          style: { display: 'none' }, 'aria-label': t('importConfig'),
+          onChange: importConfig,
+        }),
+        configMsg ? h('div', { className: 'vd-config-msg', key: 'vd-config-msg' }, configMsg) : null,
+        settingsSource ? h('div', {
+          className: 'vd-modal-backdrop', key: 'vd-settings-modal',
+          onClick: () => setSettingsId(null),
+        },
+          h('div', { className: 'vd-modal', onClick: (e) => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'vd-settings-title' },
+            h('div', { className: 'vd-modal-head' },
+              h('h3', { id: 'vd-settings-title' }, t('settings')),
+              h('span', { className: 'vd-spacer' }),
+              h('button', { type: 'button', className: 'vd-modal-close', autoFocus: true, title: t('close'), 'aria-label': t('close'), onClick: () => setSettingsId(null) }, '×'),
+            ),
+            h('div', { className: 'vd-modal-body' },
+              h('div', { className: 'vd-modal-target' }, t('settingsFor') + ': ' + (settingsSource.name || ('#' + settingsSource.id))),
+              h('div', { className: 'vd-modal-divider' }),
+              h('label', { className: 'vd-set-row' },
+                h('span', null, t('ovAnim')),
+                h('select', {
+                  className: 'vd-select', value: settingsSource.ovAnim || 'fade',
+                  'aria-label': t('ovAnim'),
+                  onChange: (e) => setSourceAnim(settingsSource.id, e.target.value),
+                }, OV_ANIMS.map((a) => h('option', { key: a, value: a }, t('ov' + a.charAt(0).toUpperCase() + a.slice(1)))))
+              ),
+              settingsSource.kind !== 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
+              settingsSource.kind !== 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('input', { type: 'checkbox', checked: !!settingsSource.autoPlay, onChange: (e) => patchSource(settingsSource.id, { autoPlay: e.target.checked }) }),
+                h('span', null, t('autoPlay'))) : null,
+              settingsSource.kind !== 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('input', { type: 'checkbox', checked: !!settingsSource.autoReplay, onChange: (e) => patchSource(settingsSource.id, { autoReplay: e.target.checked }) }),
+                h('span', null, t('autoReplay'))) : null,
+              h('div', { className: 'vd-modal-divider' }),
+              h('div', { className: 'vd-set-title' }, t('transform')),
+              h('small', null, t('transformHint')),
+              tfRow(t, settingsSource, patchSource, 'transformScale', t('scale'), 0.2, 3, 0.05, 1, 2),
+              tfRow(t, settingsSource, patchSource, 'transformX', t('posX'), -100, 100, 0.001, 0, 3),
+              tfRow(t, settingsSource, patchSource, 'transformY', t('posY'), -100, 100, 0.001, 0, 3),
+              tfRow(t, settingsSource, patchSource, 'transformOpacity', t('opacity'), 0, 100, 1, 100, 0),
+              h('div', { className: 'vd-modal-divider' }),
+              h('div', { className: 'vd-set-title' }, t('crop')),
+              tfRow(t, settingsSource, patchSource, 'transformCropL', t('cropL'), 0, 50, 1, 0, 0),
+              tfRow(t, settingsSource, patchSource, 'transformCropR', t('cropR'), 0, 50, 1, 0, 0),
+              tfRow(t, settingsSource, patchSource, 'transformCropT', t('cropT'), 0, 50, 1, 0, 0),
+              tfRow(t, settingsSource, patchSource, 'transformCropB', t('cropB'), 0, 50, 1, 0, 0),
+              h('small', null, t('settingsHint')),
+            ),
+          ),
+        ) : null,
+        helpOpen ? h('div', {
+          className: 'vd-modal-backdrop', key: 'vd-help-modal',
+          onClick: () => setHelpOpen(false),
+        },
+          h('div', { className: 'vd-modal', onClick: (e) => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'vd-help-title' },
+            h('div', { className: 'vd-modal-head' },
+              h('h3', { id: 'vd-help-title' }, t('help')),
+              h('span', { className: 'vd-spacer' }),
+              h('button', { type: 'button', className: 'vd-modal-close', autoFocus: true, title: t('close'), 'aria-label': t('close'), onClick: () => setHelpOpen(false) }, '×'),
+            ),
+            h('div', { className: 'vd-modal-body' },
+              h('div', { className: 'vd-kbd-hint' }, h('b', null, t('shortcuts')), ' · ' + t('shortcutHint')),
+              h('div', { className: 'vd-hint' }, t('hint')),
+              h('div', { className: 'vd-modal-divider' }),
+              h('div', { className: 'vd-hint' }, t('channelHint')),
+              h('div', { className: 'vd-hint' }, t('titleHint')),
+              h('div', { className: 'vd-hint' }, t('dropHint')),
+              h('div', { className: 'vd-hint' }, t('configHint')),
+            ),
+          ),
+        ) : null,
+      );
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        t = ctx.locale.bind(NS);
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'vmix-director: dictionaries');
+        const cleanupMain = ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main', key: PANEL,
+        }, DirectorPanel));
+        const cleanupIcon = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: PANEL, order: 30, label: () => t('label'),
+        }, Icon));
+        ctx.effect(() => () => {
+          cleanupMain();
+          cleanupIcon();
+        }, 'vmix-director: ui cleanup');
+      },
+    };
+  },
+});
