@@ -1,3 +1,3 @@
 - insert:
     - id: vmix-director
-      name: '@local/vmix-director'
+      name: 'dsh-vmix-director'
