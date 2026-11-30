@@ -21,11 +21,14 @@
 在 DSH 中通过插件管理器安装本 Bundle：
 
 ```bash
+# 从 npm 安装（推荐；请务必使用 1.0.1 及以上版本，1.0.0 存在启动问题）
+plugin_manager install_bundle dsh-vmix-director@1.0.1
+
 # 以源码目录方式安装（开发 / 本地）
 plugin_manager install_bundle <本目录路径>
 ```
 
-Bundle 包名 `@local/vmix-director`，行 id `vmix-director`。安装后按界面刷新即可在左侧栏看到「导播台」入口。
+Bundle 包名 `dsh-vmix-director`，行 id `vmix-director`。安装后按界面刷新即可在左侧栏看到「导播台」入口。
 
 ## 结构
 
