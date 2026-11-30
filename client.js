@@ -1,10 +1,10 @@
 window.__ModuleLoader__.load({
-  id: '@local/vmix-director',
+  id: 'dsh-vmix-director',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
     const { useState, useEffect, useRef, useCallback } = React;
-    const NS = '@local/vmix-director';
+    const NS = 'dsh-vmix-director';
     const PANEL = 'vmix-director';
     let t = (key) => key;
 
