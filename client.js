@@ -530,10 +530,6 @@ window.__ModuleLoader__.load({
       const s = total % 60;
       return pad2(m) + ':' + pad2(s);
     }
-    function sourceName(id) {
-      const s = sourcesRef.current.find((x) => x.id === id);
-      return s ? s.name : t('playlistNoSource');
-    }
     function transLabel(key) {
       return t('trans' + key.charAt(0).toUpperCase() + key.slice(1));
     }
@@ -631,6 +627,12 @@ window.__ModuleLoader__.load({
         ? (initCfg.sources.some((s) => s.id === initCfg.program && s.kind !== 'TITLE') ? initCfg.program
           : (initCfg.sources.find((s) => s.kind !== 'TITLE') || initCfg.sources[0]).id)
         : 1);
+
+      // 列表播放条目的源名查找：必须在 DirectorPanel 内部，才能访问 sourcesRef。
+      function sourceName(id) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        return s ? s.name : t('playlistNoSource');
+      }
 
       useEffect(() => () => {
         if (timerRef.current) clearTimeout(timerRef.current);
