@@ -75,6 +75,9 @@ window.__ModuleLoader__.load({
       playlistTrans: '转场', playlistInherit: '跟随全局', playlistNow: '正在播放', playlistStatus: '列表状态',
       playlistIdle: '未播放', playlistPlaying: '播放中', playlistEnded: '已播完', playlistNoSource: '源已删除',
       playlistUseVideo: '用视频时长', playlistShort: '缩短停留', playlistLong: '延长停留',
+      playlistAddSource: '加入列表', playlistAddAll: '加入全部源',
+      playlistDup: '该源已在列表中', playlistAdded: '已加入列表', playlistAddedAll: '已加入 {n} 个源',
+      playlistDropHint: '把源卡片拖到这里即可加入，或点源卡片上的「▤ 加入列表」',
     };
     const en = {
       label: 'vMix director', title: 'Simulated switcher',
@@ -138,6 +141,9 @@ window.__ModuleLoader__.load({
       playlistTrans: 'Transition', playlistInherit: 'Follow global', playlistNow: 'Now playing', playlistStatus: 'Playlist status',
       playlistIdle: 'Idle', playlistPlaying: 'Playing', playlistEnded: 'Ended', playlistNoSource: 'Source removed',
       playlistUseVideo: 'Use video length', playlistShort: 'Shorter stay', playlistLong: 'Longer stay',
+      playlistAddSource: 'Add to list', playlistAddAll: 'Add all sources',
+      playlistDup: 'Source already in list', playlistAdded: 'Added to list', playlistAddedAll: 'Added {n} sources',
+      playlistDropHint: 'Drag source cards here, or click Add to list (▤) on a source card',
     };
 
     const PALETTE = ['#3f6fd8', '#2f9e77', '#b07a35', '#8e5bb5', '#c0455f', '#2f8fa8', '#7a8b2f', '#a85f2f'];
@@ -404,6 +410,10 @@ window.__ModuleLoader__.load({
 .vd-title-fields input{width:100%;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
 .vd-playlist{display:flex;flex-direction:column;gap:5px}
 .vd-pl-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.vd-pl-dropzone{min-height:52px;border:1px dashed var(--vd-line);border-radius:7px;padding:3px;transition:border-color .15s,background .15s}
+.vd-pl-dropzone.pl-dragover{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 8%,transparent)}
+.vd-pl-drop-hint{display:flex;align-items:center;justify-content:center;min-height:44px;font-size:11px;color:var(--vd-fg3);text-align:center;padding:4px}
+.vd-pl-msg{width:100%;font-size:10.5px;color:var(--vd-ok);min-height:13px}
 .vd-pl-status{width:100%;font-size:10.5px;color:var(--vd-fg3);margin-bottom:2px}
 .vd-pl-row{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--vd-line);border-radius:7px;background:var(--vd-bg2)}
 .vd-pl-row.is-current{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 12%,var(--vd-bg2))}
@@ -595,6 +605,8 @@ window.__ModuleLoader__.load({
       const [playlistLoop, setPlaylistLoop] = useState(() => !!(initCfg && initCfg.playlistLoop));
       const [playlistActive, setPlaylistActive] = useState(false);
       const [playlistIndex, setPlaylistIndex] = useState(-1);
+      const [plMsg, setPlMsg] = useState('');
+      const [plDragOver, setPlDragOver] = useState(false);
 
       const fileInputRef = useRef(null);
       const configFileRef = useRef(null);
@@ -725,6 +737,11 @@ window.__ModuleLoader__.load({
         const id = setTimeout(() => setConfigMsg(''), 5000);
         return () => clearTimeout(id);
       }, [configMsg]);
+      useEffect(() => {
+        if (!plMsg) return;
+        const id = setTimeout(() => setPlMsg(''), 2500);
+        return () => clearTimeout(id);
+      }, [plMsg]);
 
       // 媒体/拖入反馈几秒后自动消失（错误提示保留久一点，便于用户看清）。
       useEffect(() => {
@@ -1439,8 +1456,31 @@ window.__ModuleLoader__.load({
       }
 
       function addPlaylistEntry(sourceId) {
-        if (!Number.isInteger(sourceId)) return;
-        setPlaylist((list) => list.concat([{ id: nextPlaylistId++, sourceId: sourceId, duration: 0, transition: '' }]));
+        if (!Number.isInteger(sourceId)) return false;
+        if (!sourcesRef.current.some((x) => x.id === sourceId)) return false;
+        // 判重与写入放进同一个 updater，避免同批次事件里对快照重复判重导致重复添加。
+        let added = false;
+        const newId = nextPlaylistId++;
+        setPlaylist((list) => {
+          if (list.some((x) => x.sourceId === sourceId)) return list;
+          added = true;
+          return list.concat([{ id: newId, sourceId: sourceId, duration: 0, transition: '' }]);
+        });
+        const src = sourcesRef.current.find((x) => x.id === sourceId);
+        // 提示用 ref 快照判断（离散点击场景下与 updater 结论一致；极端同批次下最多提示略有偏差）。
+        const dup = playlistRef.current.some((x) => x.sourceId === sourceId);
+        setPlMsg(dup ? t('playlistDup') : t('playlistAdded') + (src ? ': ' + src.name : ''));
+        return !dup;
+      }
+      function addAllPlaylistEntries() {
+        const srcs = sourcesRef.current.slice();
+        const have = {};
+        playlistRef.current.forEach((x) => { have[x.sourceId] = true; });
+        const missing = srcs.filter((src) => !have[src.id]);
+        // 一次性生成 ID，updater 内只做纯追加，避免副作用与快照判重问题。
+        const adds = missing.map((src) => ({ id: nextPlaylistId++, sourceId: src.id, duration: 0, transition: '' }));
+        if (adds.length) setPlaylist((list) => list.concat(adds));
+        setPlMsg(adds.length ? t('playlistAddedAll').replace('{n}', String(adds.length)) : t('playlistDup'));
       }
 
       function removePlaylistEntry(id) {
@@ -1665,8 +1705,14 @@ window.__ModuleLoader__.load({
         const isProgram = source.id === program;
         const isPreview = source.id === preview;
         const cls = 'vd-src' + (isProgram ? ' is-program' : isPreview ? ' is-preview' : '');
+        const inPl = playlistRef.current.some((x) => x.sourceId === source.id);
         return h('div', {
-          key: source.id, className: cls,
+          key: source.id, className: cls, draggable: true,
+          onDragStart: (e) => {
+            if (!e.dataTransfer) return;
+            try { e.dataTransfer.setData('application/x-vd-source', String(source.id)); } catch (err) {}
+            e.dataTransfer.effectAllowed = 'copy';
+          },
           onClick: () => { if (!isProgram) setPreview(source.id); },
         },
           h(Thumb, { source, badge: source.kind === 'TITLE' ? t('titleSource') : source.kind === 'IMAGE' ? t('kindImage') : source.kind === 'VIDEO' ? t('kindVideo') : source.kind, playing: source.mediaPlaying, mediaTime: source.mediaTime, loop: source.mediaLoop,
@@ -1700,6 +1746,10 @@ window.__ModuleLoader__.load({
                 disabled: index === sources.length - 1,
                 onClick: (e) => { e.stopPropagation(); moveSource(source.id, 1); },
               }, '↓'),
+              h('button', {
+                type: 'button', className: 'vd-mini' + (inPl ? ' is-on' : ''), title: t('playlistAddSource'), 'aria-label': t('playlistAddSource') + ' ' + source.name,
+                onClick: (e) => { e.stopPropagation(); addPlaylistEntry(source.id); },
+              }, '▤'),
               h('button', {
                 type: 'button', className: 'vd-mini' + (settingsId === source.id ? ' is-on' : ''), title: t('settings'), 'aria-label': t('settings') + ' ' + source.name,
                 onClick: (e) => { e.stopPropagation(); setSettingsId(settingsId === source.id ? null : source.id); },
@@ -2023,6 +2073,10 @@ window.__ModuleLoader__.load({
                 onClick: () => addPlaylistEntry(previewRef.current),
               }, '+ PVW'),
               h('button', {
+                key: 'pl-add-all', className: 'vd-mini', title: t('playlistAddAll'), 'aria-label': t('playlistAddAll'),
+                onClick: addAllPlaylistEntries,
+              }, '+ 全部'),
+              h('button', {
                 key: 'pl-clear', className: 'vd-mini', title: t('playlistClear'), 'aria-label': t('playlistClear'),
                 disabled: !playlist.length,
                 onClick: () => { stopPlaylist(); setPlaylist([]); },
@@ -2042,7 +2096,28 @@ window.__ModuleLoader__.load({
                 (playlist[playlistIndexRef.current] ? ' · ' + t('playlistNow') + ': ' + sourceName(playlist[playlistIndexRef.current].sourceId) : '')
               : (playlist.length ? t('playlistIdle') : t('playlistEmpty'))),
           ),
-          h('div', { className: 'vd-playlist' },
+          plMsg ? h('div', { className: 'vd-pl-msg', key: 'vd-pl-msg' }, plMsg) : null,
+          h('div', {
+            className: 'vd-playlist pl-dropzone' + (plDragOver ? ' pl-dragover' : ''),
+            onDragOver: (e) => {
+              if (!e.dataTransfer) return;
+              if (Array.prototype.indexOf.call(e.dataTransfer.types, 'application/x-vd-source') < 0) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              setPlDragOver(true);
+            },
+            onDragLeave: (e) => {
+              if (e.currentTarget && e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
+              setPlDragOver(false);
+            },
+            onDrop: (e) => {
+              if (!e.dataTransfer) return;
+              const raw = e.dataTransfer.getData('application/x-vd-source');
+              if (!raw) return;
+              e.preventDefault(); e.stopPropagation(); setPlDragOver(false);
+              addPlaylistEntry(Number(raw));
+            },
+          },
             playlist.length
               ? playlist.map((entry, i) => h('div', {
                   key: entry.id,
@@ -2080,7 +2155,7 @@ window.__ModuleLoader__.load({
                 h('button', { className: 'vd-mini', title: t('remove'), 'aria-label': t('remove'),
                   onClick: () => removePlaylistEntry(entry.id) }, '✕'),
               ))
-              : h('div', { className: 'vd-empty' }, t('playlistEmpty')),
+              : h('div', { className: 'vd-pl-drop-hint' }, t('playlistDropHint')),
           ),
           h('div', { className: 'vd-output-hint' }, t('playlistHint')),
         ),
