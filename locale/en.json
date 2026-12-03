@@ -152,5 +152,11 @@
   "playlistNoSource": "Source removed",
   "playlistUseVideo": "Use video length",
   "playlistShort": "Shorter stay",
-  "playlistLong": "Longer stay"
+  "playlistLong": "Longer stay",
+  "playlistAddSource": "Add to list",
+  "playlistAddAll": "Add all sources",
+  "playlistDup": "Source already in list",
+  "playlistAdded": "Added to list",
+  "playlistAddedAll": "Added {n} sources",
+  "playlistDropHint": "Drag source cards here, or click Add to list (▤) on a source card"
 }
