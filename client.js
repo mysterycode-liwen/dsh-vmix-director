@@ -67,6 +67,14 @@ window.__ModuleLoader__.load({
       transform: '画面变换', scale: '缩放', posX: '水平位置', posY: '垂直位置', opacity: '不透明度',
       transformHint: '缩放/位置/不透明度/裁剪会同时作用于该源作为节目播出和作为叠加层上屏时的画面。字幕源作为节目时，这些值作用于它下面的底图画面。',
       crop: '裁剪', cropL: '左裁', cropR: '右裁', cropT: '上裁', cropB: '下裁', resetOne: '重置此条',
+      // 列表播放（vMix Playlist）
+      playlist: '列表播放', playlistHint: '按顺序把条目送上节目；可设每个条目的停留时长与转场，视频播完后自动进入下一条。',
+      playlistAdd: '加入当前源', playlistAddPreview: '加入预览源', playlistEmpty: '列表为空，点「加入当前源」添加条目。',
+      playlistPlay: '播放列表', playlistStop: '停止列表', playlistNext: '下一条', playlistPrev: '上一条',
+      playlistLoop: '列表循环', playlistClear: '清空列表', playlistDuration: '停留(秒)',
+      playlistTrans: '转场', playlistInherit: '跟随全局', playlistNow: '正在播放', playlistStatus: '列表状态',
+      playlistIdle: '未播放', playlistPlaying: '播放中', playlistEnded: '已播完', playlistNoSource: '源已删除',
+      playlistUseVideo: '用视频时长', playlistShort: '缩短停留', playlistLong: '延长停留',
     };
     const en = {
       label: 'vMix director', title: 'Simulated switcher',
@@ -122,6 +130,14 @@ window.__ModuleLoader__.load({
       transform: 'Picture transform', scale: 'Zoom', posX: 'Horizontal position', posY: 'Vertical position', opacity: 'Opacity',
       transformHint: 'Zoom / position / opacity / crop apply both when this source is on PROGRAM and when it is on air as an overlay. For a title on PROGRAM, they apply to the underlying background source.',
       crop: 'Crop', cropL: 'Crop left', cropR: 'Crop right', cropT: 'Crop top', cropB: 'Crop bottom', resetOne: 'Reset this',
+      // Playlist (vMix-style)
+      playlist: 'Playlist', playlistHint: 'Send entries to PROGRAM in order. Set per-entry duration and transition; videos advance on end.',
+      playlistAdd: 'Add current', playlistAddPreview: 'Add preview', playlistEmpty: 'Playlist is empty. Click \"Add current\" to add an entry.',
+      playlistPlay: 'Play list', playlistStop: 'Stop list', playlistNext: 'Next', playlistPrev: 'Previous',
+      playlistLoop: 'Loop list', playlistClear: 'Clear list', playlistDuration: 'Duration (s)',
+      playlistTrans: 'Transition', playlistInherit: 'Follow global', playlistNow: 'Now playing', playlistStatus: 'Playlist status',
+      playlistIdle: 'Idle', playlistPlaying: 'Playing', playlistEnded: 'Ended', playlistNoSource: 'Source removed',
+      playlistUseVideo: 'Use video length', playlistShort: 'Shorter stay', playlistLong: 'Longer stay',
     };
 
     const PALETTE = ['#3f6fd8', '#2f9e77', '#b07a35', '#8e5bb5', '#c0455f', '#2f8fa8', '#7a8b2f', '#a85f2f'];
@@ -134,6 +150,7 @@ window.__ModuleLoader__.load({
     ];
     const TRANSITIONS = ['fade', 'wipe', 'zoom', 'slide', 'dissolve'];
     let nextSourceId = 5;
+    let nextPlaylistId = 1;
 
     // DSH 桌面主进程会 deny 所有 window.open；输出页由 Host 本地 HTTP 服务提供。
     const OUTPUT_ORIGIN = 'http://127.0.0.1:18760';
@@ -190,6 +207,8 @@ window.__ModuleLoader__.load({
         duration: c.duration, transition: c.transition,
         slideEnabled: c.slideEnabled, slideInterval: c.slideInterval,
         ovChannels: c.ovChannels || defaultOvChannels(),
+        playlist: (c.playlist || []).map((x) => ({ id: x.id, sourceId: x.sourceId, duration: x.duration, transition: x.transition })),
+        playlistLoop: !!c.playlistLoop,
       };
     }
     function validConfig(c) {
@@ -234,6 +253,19 @@ window.__ModuleLoader__.load({
           if (ch.ver !== undefined && (typeof ch.ver !== 'number' || ch.ver < 0)) return false;
         }
       }
+      if (c.playlist !== undefined) {
+        if (!Array.isArray(c.playlist)) return false;
+        const pids = new Set();
+        for (const pl of c.playlist) {
+          if (!pl || typeof pl !== 'object') return false;
+          if (!Number.isInteger(pl.id) || pl.id <= 0 || pids.has(pl.id)) return false;
+          pids.add(pl.id);
+          if (!Number.isInteger(pl.sourceId) || pl.sourceId <= 0) return false;
+          if (pl.duration !== undefined && (typeof pl.duration !== 'number' || !isFinite(pl.duration) || pl.duration < 0 || pl.duration > 3600)) return false;
+          if (pl.transition !== undefined && pl.transition !== '' && TRANSITIONS.indexOf(pl.transition) < 0) return false;
+        }
+      }
+      if (c.playlistLoop !== undefined && typeof c.playlistLoop !== 'boolean') return false;
       return true;
     }
 
@@ -370,7 +402,20 @@ window.__ModuleLoader__.load({
 .vd-title-preview .ttp-s{font-size:11px;font-weight:600;color:#e8e8e8;text-shadow:0 2px 5px rgba(0,0,0,.75)}
 .vd-title-fields{display:flex;flex-direction:column;gap:5px;margin-top:6px}
 .vd-title-fields input{width:100%;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
+.vd-playlist{display:flex;flex-direction:column;gap:5px}
+.vd-pl-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.vd-pl-status{width:100%;font-size:10.5px;color:var(--vd-fg3);margin-bottom:2px}
+.vd-pl-row{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--vd-line);border-radius:7px;background:var(--vd-bg2)}
+.vd-pl-row.is-current{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 12%,var(--vd-bg2))}
+.vd-pl-num{width:20px;min-width:20px;text-align:center;font-size:11px;font-weight:700;color:var(--vd-fg3);font-variant-numeric:tabular-nums}
+.vd-pl-row.is-current .vd-pl-num{color:var(--vd-brand)}
+.vd-pl-dot{width:9px;height:9px;min-width:9px;border-radius:50%;flex:none}
+.vd-pl-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--vd-fg)}
+.vd-pl-missing{color:var(--vd-bad)}
+.vd-pl-dur{width:52px;min-width:52px;min-height:24px;padding:2px 4px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
+.vd-pl-trans{width:76px;min-width:76px;min-height:24px;padding:2px 4px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
 `;
+
 
     function Icon({ size = 18 }) {
       return h('svg', {
@@ -485,6 +530,10 @@ window.__ModuleLoader__.load({
       const s = total % 60;
       return pad2(m) + ':' + pad2(s);
     }
+    function sourceName(id) {
+      const s = sourcesRef.current.find((x) => x.id === id);
+      return s ? s.name : t('playlistNoSource');
+    }
     function transLabel(key) {
       return t('trans' + key.charAt(0).toUpperCase() + key.slice(1));
     }
@@ -501,6 +550,9 @@ window.__ModuleLoader__.load({
         const maxId = initCfg.sources.reduce((m, x) => Math.max(m, x.id), 0);
         if (maxId + 1 > nextSourceId) nextSourceId = maxId + 1;
         if ((Number(initCfg.nextSourceId) || 0) > nextSourceId) nextSourceId = Number(initCfg.nextSourceId);
+        if (Array.isArray(initCfg.playlist)) {
+          for (const pl of initCfg.playlist) if (Number(pl.id) >= nextPlaylistId) nextPlaylistId = Number(pl.id) + 1;
+        }
       }
       const [sources, setSources] = useState(() => initCfg
         ? initCfg.sources.map((s) => Object.assign({}, s))
@@ -542,6 +594,11 @@ window.__ModuleLoader__.load({
       const [helpOpen, setHelpOpen] = useState(false);
       const [ovChannels, setOvChannels] = useState(() => normalizeOvChannels(initCfg && initCfg.ovChannels));
       const [dragOver, setDragOver] = useState(false);
+      // 列表播放（vMix Playlist）：条目 {id, sourceId, duration(0=用视频时长), transition(''=全局)}
+      const [playlist, setPlaylist] = useState(() => (initCfg && Array.isArray(initCfg.playlist) ? initCfg.playlist.map((x) => Object.assign({}, x)) : []));
+      const [playlistLoop, setPlaylistLoop] = useState(() => !!(initCfg && initCfg.playlistLoop));
+      const [playlistActive, setPlaylistActive] = useState(false);
+      const [playlistIndex, setPlaylistIndex] = useState(-1);
 
       const fileInputRef = useRef(null);
       const configFileRef = useRef(null);
@@ -561,6 +618,14 @@ window.__ModuleLoader__.load({
       const ovChannelsRef = useRef(ovChannels); ovChannelsRef.current = ovChannels;
       const transitioningRef = useRef(transitioning); transitioningRef.current = transitioning;
       const transitionIdRef = useRef(0); transitionIdRef.current = transitionId;
+      const playlistRef = useRef(playlist); playlistRef.current = playlist;
+      const playlistIndexRef = useRef(-1); playlistIndexRef.current = playlistIndex;
+      const playlistActiveRef = useRef(false); playlistActiveRef.current = playlistActive;
+      const playlistLoopRef = useRef(false); playlistLoopRef.current = playlistLoop;
+      const playlistTimerRef = useRef(null);
+      const playlistDurRef = useRef(duration); playlistDurRef.current = duration;
+      const playlistTransRef = useRef(transition); playlistTransRef.current = transition;
+      const sourcesVerRef = useRef(0); sourcesVerRef.current = sources;
       // 字幕源占用节目通道时，底层画面保持上一次的普通节目源，继续播放。
       const lastNonTitleProgramRef = useRef(initCfg
         ? (initCfg.sources.some((s) => s.id === initCfg.program && s.kind !== 'TITLE') ? initCfg.program
@@ -591,7 +656,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
-          slideEnabled, slideInterval, nextSourceId, ovChannels,
+          slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
         });
         try { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch (e) { /* storage unavailable or full */ }
         if (hostInitRef.current) {
@@ -600,7 +665,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify(cfg),
           }).catch(() => {});
         }
-      }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels]);
+      }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels, playlist, playlistLoop]);
 
       // 启动异步校正：从 Host 磁盘恢复（localStorage 在 dsh-app://app 下可能不持久）。
       // 用 initCfg.savedAt（首屏捕获、尚未被自动保存 effect 覆盖）比较，谁新用谁。
@@ -625,6 +690,11 @@ window.__ModuleLoader__.load({
               setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
               setSlideEnabled(!!cfg.slideEnabled);
               setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
+              if (Array.isArray(cfg.playlist)) {
+                setPlaylist(cfg.playlist.map((x) => Object.assign({}, x)));
+                for (const pl of cfg.playlist) if (Number(pl.id) >= nextPlaylistId) nextPlaylistId = Number(pl.id) + 1;
+              }
+              setPlaylistLoop(!!cfg.playlistLoop);
               const migrated = migrateOvChannels(cfg, normalizeOvChannels(cfg.ovChannels));
               setOvChannels(migrated.channels);
               if (migrated.migrated) setConfigMsg(t('configMigrated'));
@@ -636,7 +706,7 @@ window.__ModuleLoader__.load({
             hostInitRef.current = true;
             const finalCfg = hostNewer ? cfg : serializeConfig({
               sources, program, preview, duration, transition,
-              slideEnabled, slideInterval, nextSourceId, ovChannels,
+              slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
             });
             fetch(OUTPUT_ORIGIN + '/config', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1084,6 +1154,23 @@ window.__ModuleLoader__.load({
         }
         setSources(next);
         setOvChannels((list) => list.map((c) => (c.sourceId === id ? Object.assign({}, c, { sourceId: null, on: false, ver: (c.ver || 0) + 1 }) : c)));
+        // 列表播放：只在被删源确属列表时处理，避免误清定时器导致"播放中卡死"。
+        const plIdx = playlistRef.current.findIndex((x) => x.sourceId === id);
+        if (plIdx >= 0) {
+          const curIdx = playlistIndexRef.current;
+          if (plIdx === curIdx) stopPlaylist();               // 当前条目被删：干净停止
+          else if (plIdx < curIdx) {                           // 前序条目被删：索引前移并重挂定时器
+            const ni = curIdx - 1;
+            setPlaylistIndex(ni); playlistIndexRef.current = ni;
+            clearPlaylistTimer();
+            const curEntry = playlistRef.current[ni];
+            if (curEntry) {
+              const dur = playlistEntryDuration(curEntry);
+              playlistTimerRef.current = setTimeout(() => advancePlaylist(ni, 'timer'), Math.max(0.2, dur) * 1000);
+            }
+          }                                                    // 后序条目被删：索引与定时器都不变
+        }
+        setPlaylist((list) => list.filter((x) => x.sourceId !== id));
         if (settingsId === id) setSettingsId(null);
         const wasProgram = programRef.current === id;
         const wasPreview = previewRef.current === id;
@@ -1342,6 +1429,140 @@ window.__ModuleLoader__.load({
         return () => { if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; } };
       }, [slideEnabled, slideInterval]);
 
+      // ---- 列表播放（vMix Playlist）----
+      // 按条目顺序把源送上节目；条目可设停留秒数（0=用视频真实时长）与转场（空=全局）。
+      // 列表循环开启时播完末尾从头再来；否则播完自动停止。
+      function clearPlaylistTimer() {
+        if (playlistTimerRef.current) { clearTimeout(playlistTimerRef.current); playlistTimerRef.current = null; }
+      }
+
+      function addPlaylistEntry(sourceId) {
+        if (!Number.isInteger(sourceId)) return;
+        setPlaylist((list) => list.concat([{ id: nextPlaylistId++, sourceId: sourceId, duration: 0, transition: '' }]));
+      }
+
+      function removePlaylistEntry(id) {
+        setPlaylist((list) => list.filter((x) => x.id !== id));
+      }
+
+      function movePlaylistEntry(id, delta) {
+        setPlaylist((list) => {
+          const i = list.findIndex((x) => x.id === id);
+          const j = i + delta;
+          if (i < 0 || j < 0 || j >= list.length) return list;
+          const next = list.slice();
+          const tmp = next[i]; next[i] = next[j]; next[j] = tmp;
+          return next;
+        });
+      }
+
+      function patchPlaylistEntry(id, patch) {
+        setPlaylist((list) => list.map((x) => x.id === id ? Object.assign({}, x, patch) : x));
+      }
+
+      function playlistEntryDuration(entry) {
+        if (entry.duration > 0) return entry.duration;
+        const src = sourcesRef.current.find((s) => s.id === entry.sourceId);
+        const real = src && src.mediaKind === 'video' ? Number(durationMapRef.current[src.id]) : 0;
+        return real > 0 ? real : Math.max(1, playlistDurRef.current);
+      }
+
+      const playlistLastAdvanceRef = useRef({ index: -1, at: 0 });
+
+      // 列表专用转场：只发一次转场启动信号（transitionId 递增 + 条目转场/时长），
+      // 不进 performAuto 的 transitioning 状态机，也不占用它的 timerRef 收尾定时器。
+      // 否则条目自定义停留时长与全局转场时长两套定时器会互相覆盖 program/preview。
+      function playlistSwitchTo(src, entry, dur) {
+        const cur = programRef.current;
+        const useTransition = entry.transition ? entry.transition : playlistTransRef.current;
+        if (cur !== src.id && useTransition && dur > 0) {
+          const nextId = transitionIdRef.current + 1;
+          setTransitionId(nextId);
+          transitionIdRef.current = nextId;
+          const out = effectiveOutput(src);
+          postStateHTTP({
+            id: out.id, name: out.name, color: out.color,
+            transition: useTransition, transitionId: nextId, transitionDur: dur * 1000,
+            overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
+            overlays: buildChannelOverlays(),
+            volume: out.volume, muted: out.muted,
+            mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
+            mediaTime: out.base && out.base.autoReplay ? 0 : (out.mediaTime || 0),
+            mediaPlaying: !!(out.base && (out.base.mediaPlaying || out.base.autoPlay || out.base.autoReplay)),
+            mediaLoop: out.mediaLoop,
+            transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
+            transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+          });
+        }
+        if (cur !== src.id) showAsProgram(src.id);
+      }
+
+      function advancePlaylist(currentIndex, reason) {
+        const list = playlistRef.current;
+        clearPlaylistTimer();
+        // 切镜时如果外面有未收尾的转场（performAuto 状态机），强制复位，
+        // 防止其收尾定时器稍后覆盖本列表切好的 program/preview。
+        if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+        if (transitioningRef.current) { setTransitioning(false); transitioningRef.current = false; }
+        if (!list.length) { stopPlaylist(); return; }
+        let next = currentIndex + 1;
+        if (next >= list.length) {
+          if (playlistLoopRef.current) next = 0;
+          else { stopPlaylist(); return; }
+        }
+        playPlaylistIndex(next);
+      }
+
+      function playPlaylistIndex(index) {
+        const list = playlistRef.current;
+        const entry = list[index];
+        if (!entry) { stopPlaylist(); return; }
+        const src = sourcesRef.current.find((s) => s.id === entry.sourceId);
+        if (!src) { advancePlaylist(index, 'missing'); return; } // 源被删则跳过
+        clearPlaylistTimer();
+        setPlaylistActive(true); playlistActiveRef.current = true;
+        setPlaylistIndex(index); playlistIndexRef.current = index;
+        const dur = playlistEntryDuration(entry);
+        // 视频条目：从头播放；其它源停掉当前节目视频，避免上一条视频继续走带。
+        patchSource(src.id, Object.assign({ mediaTime: src.mediaKind === 'video' ? 0 : (src.mediaTime || 0) },
+          src.mediaKind === 'video' ? { mediaPlaying: true } : {}));
+        playlistSwitchTo(src, entry, dur);
+        playlistTimerRef.current = setTimeout(() => advancePlaylist(index, 'timer'), Math.max(0.2, dur) * 1000);
+      }
+
+      function stopPlaylist() {
+        clearPlaylistTimer();
+        if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+        if (transitioningRef.current) { setTransitioning(false); transitioningRef.current = false; }
+        setPlaylistActive(false); playlistActiveRef.current = false;
+        setPlaylistIndex(-1); playlistIndexRef.current = -1;
+      }
+
+      const playlistActionsRef = useRef({});
+      playlistActionsRef.current = { stop: stopPlaylist, advance: advancePlaylist, play: playPlaylistIndex };
+
+      // 视频播完提前进入下一条：每 250ms 的时钟里检查当前列表条目是否为视频且已到末尾。
+      useEffect(() => {
+        const id = setInterval(() => {
+          if (!playlistActiveRef.current) return;
+          const index = playlistIndexRef.current;
+          const entry = playlistRef.current[index];
+          if (!entry) return;
+          const src = sourcesRef.current.find((s) => s.id === entry.sourceId);
+          if (!src || src.mediaKind !== 'video') return;
+          const real = Number(durationMapRef.current[src.id]) || 0;
+          if (real <= 0) return;
+          const t = Number(src.mediaTime) || 0;
+          if (t < real - 0.4) return;
+          // 同一条目 0.6 秒内只提前切一次，避免多帧反复满足阈值导致连跳。
+          const last = playlistLastAdvanceRef.current;
+          if (last.index === index && Date.now() - last.at < 600) return;
+          playlistLastAdvanceRef.current = { index: index, at: Date.now() };
+          playlistActionsRef.current.advance(index, 'video-end');
+        }, 250);
+        return () => clearInterval(id);
+      }, []);
+
       function reset() {
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
         sourcesRef.current.forEach((s) => { if (s.mediaUrl) fetch(OUTPUT_ORIGIN + s.mediaUrl, { method: 'DELETE' }).catch(() => {}); });
@@ -1355,6 +1576,8 @@ window.__ModuleLoader__.load({
         setProgram(1); setPreview(2); setDuration(3); setTransition('fade'); setTransitionId(0);
         setEditingId(null); setSettingsId(null);
         setSlideEnabled(false); setSlideInterval(5);
+        stopPlaylist();
+        setPlaylist([]); setPlaylistLoop(false); nextPlaylistId = 1;
         setOvChannels(defaultOvChannels());
         if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1363,7 +1586,7 @@ window.__ModuleLoader__.load({
       function exportConfig() {
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
-          slideEnabled, slideInterval, nextSourceId, ovChannels,
+          slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
         });
         try {
           const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
@@ -1394,6 +1617,11 @@ window.__ModuleLoader__.load({
             setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
             setSlideEnabled(!!cfg.slideEnabled);
             setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
+            stopPlaylist();
+            setPlaylist(Array.isArray(cfg.playlist) ? cfg.playlist.map((x) => Object.assign({}, x)) : []);
+            setPlaylistLoop(!!cfg.playlistLoop);
+            nextPlaylistId = 1;
+            (cfg.playlist || []).forEach((pl) => { if (Number(pl.id) >= nextPlaylistId) nextPlaylistId = Number(pl.id) + 1; });
             const migratedImport = migrateOvChannels(cfg, normalizeOvChannels(cfg.ovChannels));
             setOvChannels(migratedImport.channels);
             const ovMigrated = migratedImport.migrated;
@@ -1410,6 +1638,7 @@ window.__ModuleLoader__.load({
                 sources: cfg.sources, program: restoredProgram, preview: restoredPreview,
                 duration: cfg.duration, transition: cfg.transition,
                 slideEnabled: cfg.slideEnabled, slideInterval: cfg.slideInterval, nextSourceId, ovChannels: migratedImport.channels,
+                playlist: cfg.playlist || [], playlistLoop: !!cfg.playlistLoop,
               })));
             } catch (e) { /* storage unavailable */ }
             const nonTitle = cfg.sources.find((x) => x.id === cfg.program && x.kind !== 'TITLE')
@@ -1758,6 +1987,100 @@ window.__ModuleLoader__.load({
               onChange: (e) => setSlideInterval(Math.max(1, Math.min(60, Number(e.target.value) || 1))),
             }),
           ),
+        ),
+        h('section', { className: 'vd-section' },
+          h('div', { className: 'vd-section-head' },
+            h('span', { className: 'vd-grid-label' }, t('playlist')),
+            h('div', { className: 'vd-pl-ctl' },
+              h('button', {
+                key: 'pl-play', className: 'vd-mini' + (playlistActive ? ' is-on' : ''),
+                title: t('playlistPlay'), 'aria-label': t('playlistPlay'),
+                disabled: !playlist.length || playlistActive,
+                onClick: () => { clearPlaylistTimer(); playlistActionsRef.current.play(0); },
+              }, '▶'),
+              h('button', {
+                key: 'pl-stop', className: 'vd-mini', title: t('playlistStop'), 'aria-label': t('playlistStop'),
+                onClick: stopPlaylist,
+              }, '■'),
+              h('button', {
+                key: 'pl-prev', className: 'vd-mini', title: t('playlistPrev'), 'aria-label': t('playlistPrev'),
+                disabled: !playlist.length,
+                onClick: () => playlistActionsRef.current.play((playlistIndexRef.current - 1 + playlist.length) % playlist.length),
+              }, '⏮'),
+              h('button', {
+                key: 'pl-next', className: 'vd-mini', title: t('playlistNext'), 'aria-label': t('playlistNext'),
+                disabled: !playlist.length,
+                onClick: () => playlistActionsRef.current.play((playlistIndexRef.current + 1) % playlist.length),
+              }, '⏭'),
+              h('button', {
+                key: 'pl-add-pgm', className: 'vd-mini', title: t('playlistAdd'), 'aria-label': t('playlistAdd'),
+                onClick: () => addPlaylistEntry(programRef.current),
+              }, '+ PGM'),
+              h('button', {
+                key: 'pl-add-pvw', className: 'vd-mini', title: t('playlistAddPreview'), 'aria-label': t('playlistAddPreview'),
+                onClick: () => addPlaylistEntry(previewRef.current),
+              }, '+ PVW'),
+              h('button', {
+                key: 'pl-clear', className: 'vd-mini', title: t('playlistClear'), 'aria-label': t('playlistClear'),
+                disabled: !playlist.length,
+                onClick: () => { stopPlaylist(); setPlaylist([]); },
+              }, '✕'),
+              h('label', { className: 'vd-check' },
+                h('input', {
+                  type: 'checkbox', checked: playlistLoop,
+                  onChange: (e) => setPlaylistLoop(e.target.checked),
+                }),
+                t('playlistLoop'),
+              ),
+            ),
+          ),
+          h('div', { className: 'vd-pl-status' },
+            t('playlistStatus') + ': ' + (playlistActive
+              ? t('playlistPlaying') + ' ' + (playlistIndexRef.current + 1) + '/' + playlist.length +
+                (playlist[playlistIndexRef.current] ? ' · ' + t('playlistNow') + ': ' + sourceName(playlist[playlistIndexRef.current].sourceId) : '')
+              : (playlist.length ? t('playlistIdle') : t('playlistEmpty'))),
+          ),
+          h('div', { className: 'vd-playlist' },
+            playlist.length
+              ? playlist.map((entry, i) => h('div', {
+                  key: entry.id,
+                  className: 'vd-pl-row' + (playlistActive && i === playlistIndex ? ' is-current' : ''),
+                },
+                h('span', { className: 'vd-pl-num' }, String(i + 1)),
+                h('span', {
+                  className: 'vd-pl-dot',
+                  style: { background: (sources.find((x) => x.id === entry.sourceId) || {}).color || '#777' },
+                }),
+                h('span', {
+                  className: 'vd-pl-name' + (!sources.some((x) => x.id === entry.sourceId) ? ' vd-pl-missing' : ''),
+                  title: sourceName(entry.sourceId),
+                  onClick: () => { if (sources.some((x) => x.id === entry.sourceId)) setPreview(entry.sourceId); },
+                }, sourceName(entry.sourceId)),
+                h('input', {
+                  className: 'vd-pl-dur', type: 'number', min: 0, max: 3600, step: 1,
+                  value: entry.duration,
+                  title: t('playlistUseVideo'),
+                  'aria-label': t('playlistDuration'),
+                  onChange: (e) => patchPlaylistEntry(entry.id, { duration: Math.max(0, Math.min(3600, Number(e.target.value) || 0)) }),
+                }),
+                h('select', {
+                  className: 'vd-pl-trans', value: entry.transition,
+                  'aria-label': t('playlistTrans'),
+                  onChange: (e) => patchPlaylistEntry(entry.id, { transition: e.target.value }),
+                },
+                  h('option', { value: '' }, t('playlistInherit')),
+                  TRANSITIONS.map((tr) => h('option', { value: tr, key: tr }, transLabel(tr))),
+                ),
+                h('button', { className: 'vd-mini', title: t('moveUp'), 'aria-label': t('moveUp'),
+                  disabled: i === 0, onClick: () => movePlaylistEntry(entry.id, -1) }, '↑'),
+                h('button', { className: 'vd-mini', title: t('moveDown'), 'aria-label': t('moveDown'),
+                  disabled: i === playlist.length - 1, onClick: () => movePlaylistEntry(entry.id, 1) }, '↓'),
+                h('button', { className: 'vd-mini', title: t('remove'), 'aria-label': t('remove'),
+                  onClick: () => removePlaylistEntry(entry.id) }, '✕'),
+              ))
+              : h('div', { className: 'vd-empty' }, t('playlistEmpty')),
+          ),
+          h('div', { className: 'vd-output-hint' }, t('playlistHint')),
         ),
         h('input', {
           ref: fileInputRef, type: 'file', accept: 'image/*,video/*',
