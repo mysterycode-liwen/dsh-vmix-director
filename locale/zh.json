@@ -152,5 +152,11 @@
   "playlistNoSource": "源已删除",
   "playlistUseVideo": "用视频时长",
   "playlistShort": "缩短停留",
-  "playlistLong": "延长停留"
+  "playlistLong": "延长停留",
+  "playlistAddSource": "加入列表",
+  "playlistAddAll": "加入全部源",
+  "playlistDup": "该源已在列表中",
+  "playlistAdded": "已加入列表",
+  "playlistAddedAll": "已加入 {n} 个源",
+  "playlistDropHint": "把源卡片拖到这里即可加入，或点源卡片上的「▤ 加入列表」"
 }
