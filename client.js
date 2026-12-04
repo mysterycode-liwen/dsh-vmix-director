@@ -408,22 +408,42 @@ window.__ModuleLoader__.load({
 .vd-title-preview .ttp-s{font-size:11px;font-weight:600;color:#e8e8e8;text-shadow:0 2px 5px rgba(0,0,0,.75)}
 .vd-title-fields{display:flex;flex-direction:column;gap:5px;margin-top:6px}
 .vd-title-fields input{width:100%;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
-.vd-playlist{display:flex;flex-direction:column;gap:5px}
+/* ===== 列表播放 Playlist ===== */
+.vd-playlist{display:flex;flex-direction:column;gap:6px}
 .vd-pl-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.vd-pl-dropzone{min-height:52px;border:1px dashed var(--vd-line);border-radius:7px;padding:3px;transition:border-color .15s,background .15s}
-.vd-pl-dropzone.pl-dragover{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 8%,transparent)}
-.vd-pl-drop-hint{display:flex;align-items:center;justify-content:center;min-height:44px;font-size:11px;color:var(--vd-fg3);text-align:center;padding:4px}
-.vd-pl-msg{width:100%;font-size:10.5px;color:var(--vd-ok);min-height:13px}
-.vd-pl-status{width:100%;font-size:10.5px;color:var(--vd-fg3);margin-bottom:2px}
-.vd-pl-row{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--vd-line);border-radius:7px;background:var(--vd-bg2)}
-.vd-pl-row.is-current{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 12%,var(--vd-bg2))}
-.vd-pl-num{width:20px;min-width:20px;text-align:center;font-size:11px;font-weight:700;color:var(--vd-fg3);font-variant-numeric:tabular-nums}
-.vd-pl-row.is-current .vd-pl-num{color:var(--vd-brand)}
-.vd-pl-dot{width:9px;height:9px;min-width:9px;border-radius:50%;flex:none}
-.vd-pl-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--vd-fg)}
-.vd-pl-missing{color:var(--vd-bad)}
-.vd-pl-dur{width:52px;min-width:52px;min-height:24px;padding:2px 4px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
-.vd-pl-trans{width:76px;min-width:76px;min-height:24px;padding:2px 4px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
+.vd-pl-group{display:flex;align-items:center;gap:4px;padding:2px 5px;border:1px solid var(--vd-line2);border-radius:7px;background:color-mix(in srgb,var(--vd-bg) 55%,transparent)}
+.vd-pl-ctl .vd-mini{width:26px;height:26px}
+.vd-pl-ctl .vd-mini.is-play{border-color:var(--vd-ok);color:var(--vd-ok)}
+.vd-pl-ctl .vd-mini.is-play.is-on{background:var(--vd-ok);color:#fff;border-color:var(--vd-ok)}
+.vd-pl-ctl .vd-mini.vd-pl-add{width:auto;padding:0 7px;font-size:11px;font-weight:600}
+.vd-pl-loop{margin-left:auto;font-size:11px;color:var(--vd-fg3)}
+.vd-pl-status{display:flex;align-items:center;gap:6px;width:100%;font-size:11px;color:var(--vd-fg3);padding:5px 8px;border:1px solid var(--vd-line2);border-radius:7px;background:color-mix(in srgb,var(--vd-bg) 60%,transparent)}
+.vd-pl-status-dot{width:7px;height:7px;min-width:7px;border-radius:50%;background:var(--vd-fg3)}
+.vd-pl-status b{color:var(--vd-fg);font-variant-numeric:tabular-nums}
+.vd-pl-status.is-playing{color:var(--vd-ok);border-color:color-mix(in srgb,var(--vd-ok) 35%,var(--vd-line))}
+.vd-pl-status.is-playing .vd-pl-status-dot{background:var(--vd-ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--vd-ok) 22%,transparent);animation:vd-pl-pulse 1.4s ease-in-out infinite}
+@keyframes vd-pl-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.vd-pl-msg{width:100%;font-size:10.5px;color:var(--vd-ok);padding:3px 8px;border:1px solid color-mix(in srgb,var(--vd-ok) 30%,transparent);border-radius:6px;background:color-mix(in srgb,var(--vd-ok) 12%,transparent)}
+.vd-pl-dropzone{min-height:52px;border:1px dashed var(--vd-line);border-radius:9px;padding:4px;display:flex;flex-direction:column;gap:5px;transition:border-color .15s,background .15s,box-shadow .15s}
+.vd-pl-dropzone.pl-dragover{border-color:var(--vd-ok);background:color-mix(in srgb,var(--vd-ok) 10%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--vd-ok) 25%,transparent)}
+.vd-pl-drop-hint{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;font-size:11px;color:var(--vd-fg3);text-align:center;padding:8px}
+.vd-pl-drop-icon{font-size:20px;line-height:1;opacity:.6}
+.vd-pl-row{position:relative;display:flex;align-items:center;gap:6px;padding:5px 7px 5px 6px;border:1px solid var(--vd-line);border-radius:8px;background:var(--vd-bg2);transition:border-color .14s,background .14s,box-shadow .14s}
+.vd-pl-row:hover{border-color:var(--vd-fg3);background:var(--vd-bg)}
+.vd-pl-row.is-current{border-color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 13%,var(--vd-bg2));box-shadow:0 0 0 1px color-mix(in srgb,var(--vd-brand) 22%,transparent)}
+.vd-pl-row.is-current::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:3px;border-radius:0 3px 3px 0;background:var(--vd-brand)}
+.vd-pl-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;min-width:20px;border-radius:6px;background:color-mix(in srgb,var(--vd-fg3) 14%,transparent);font-size:10.5px;font-weight:700;color:var(--vd-fg3);font-variant-numeric:tabular-nums}
+.vd-pl-row.is-current .vd-pl-num{background:var(--vd-brand);color:#fff}
+.vd-pl-dot{width:9px;height:9px;min-width:9px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.vd-pl-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--vd-fg);cursor:pointer}
+.vd-pl-name:hover{color:var(--vd-brand)}
+.vd-pl-missing{color:var(--vd-bad);font-style:italic;cursor:default}
+.vd-pl-dur,.vd-pl-trans{min-height:24px;padding:2px 4px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px;transition:border-color .14s}
+.vd-pl-dur:focus,.vd-pl-trans:focus{outline:none;border-color:var(--vd-brand)}
+.vd-pl-dur{width:54px;min-width:54px;text-align:center;font-variant-numeric:tabular-nums}
+.vd-pl-trans{width:80px;min-width:80px;cursor:pointer}
+.vd-pl-ops{display:flex;gap:2px;opacity:.5;transition:opacity .14s}
+.vd-pl-row:hover .vd-pl-ops,.vd-pl-row.is-current .vd-pl-ops{opacity:1}
 `;
 
 
@@ -2044,44 +2064,50 @@ window.__ModuleLoader__.load({
           h('div', { className: 'vd-section-head' },
             h('span', { className: 'vd-grid-label' }, t('playlist')),
             h('div', { className: 'vd-pl-ctl' },
-              h('button', {
-                key: 'pl-play', className: 'vd-mini' + (playlistActive ? ' is-on' : ''),
-                title: t('playlistPlay'), 'aria-label': t('playlistPlay'),
-                disabled: !playlist.length || playlistActive,
-                onClick: () => { clearPlaylistTimer(); playlistActionsRef.current.play(0); },
-              }, '▶'),
-              h('button', {
-                key: 'pl-stop', className: 'vd-mini', title: t('playlistStop'), 'aria-label': t('playlistStop'),
-                onClick: stopPlaylist,
-              }, '■'),
-              h('button', {
-                key: 'pl-prev', className: 'vd-mini', title: t('playlistPrev'), 'aria-label': t('playlistPrev'),
-                disabled: !playlist.length,
-                onClick: () => playlistActionsRef.current.play((playlistIndexRef.current - 1 + playlist.length) % playlist.length),
-              }, '⏮'),
-              h('button', {
-                key: 'pl-next', className: 'vd-mini', title: t('playlistNext'), 'aria-label': t('playlistNext'),
-                disabled: !playlist.length,
-                onClick: () => playlistActionsRef.current.play((playlistIndexRef.current + 1) % playlist.length),
-              }, '⏭'),
-              h('button', {
-                key: 'pl-add-pgm', className: 'vd-mini', title: t('playlistAdd'), 'aria-label': t('playlistAdd'),
-                onClick: () => addPlaylistEntry(programRef.current),
-              }, '+ PGM'),
-              h('button', {
-                key: 'pl-add-pvw', className: 'vd-mini', title: t('playlistAddPreview'), 'aria-label': t('playlistAddPreview'),
-                onClick: () => addPlaylistEntry(previewRef.current),
-              }, '+ PVW'),
-              h('button', {
-                key: 'pl-add-all', className: 'vd-mini', title: t('playlistAddAll'), 'aria-label': t('playlistAddAll'),
-                onClick: addAllPlaylistEntries,
-              }, '+ 全部'),
-              h('button', {
-                key: 'pl-clear', className: 'vd-mini', title: t('playlistClear'), 'aria-label': t('playlistClear'),
-                disabled: !playlist.length,
-                onClick: () => { stopPlaylist(); setPlaylist([]); },
-              }, '✕'),
-              h('label', { className: 'vd-check' },
+              h('div', { className: 'vd-pl-group' },
+                h('button', {
+                  key: 'pl-play', className: 'vd-mini is-play' + (playlistActive ? ' is-on' : ''),
+                  title: t('playlistPlay'), 'aria-label': t('playlistPlay'),
+                  disabled: !playlist.length || playlistActive,
+                  onClick: () => { clearPlaylistTimer(); playlistActionsRef.current.play(0); },
+                }, '▶'),
+                h('button', {
+                  key: 'pl-stop', className: 'vd-mini', title: t('playlistStop'), 'aria-label': t('playlistStop'),
+                  onClick: stopPlaylist,
+                }, '■'),
+                h('button', {
+                  key: 'pl-prev', className: 'vd-mini', title: t('playlistPrev'), 'aria-label': t('playlistPrev'),
+                  disabled: !playlist.length,
+                  onClick: () => playlistActionsRef.current.play((playlistIndexRef.current - 1 + playlist.length) % playlist.length),
+                }, '⏮'),
+                h('button', {
+                  key: 'pl-next', className: 'vd-mini', title: t('playlistNext'), 'aria-label': t('playlistNext'),
+                  disabled: !playlist.length,
+                  onClick: () => playlistActionsRef.current.play((playlistIndexRef.current + 1) % playlist.length),
+                }, '⏭'),
+              ),
+              h('div', { className: 'vd-pl-group' },
+                h('button', {
+                  key: 'pl-add-pgm', className: 'vd-mini vd-pl-add', title: t('playlistAdd'), 'aria-label': t('playlistAdd'),
+                  onClick: () => addPlaylistEntry(programRef.current),
+                }, '+ PGM'),
+                h('button', {
+                  key: 'pl-add-pvw', className: 'vd-mini vd-pl-add', title: t('playlistAddPreview'), 'aria-label': t('playlistAddPreview'),
+                  onClick: () => addPlaylistEntry(previewRef.current),
+                }, '+ PVW'),
+                h('button', {
+                  key: 'pl-add-all', className: 'vd-mini vd-pl-add', title: t('playlistAddAll'), 'aria-label': t('playlistAddAll'),
+                  onClick: addAllPlaylistEntries,
+                }, '+ 全部'),
+              ),
+              h('div', { className: 'vd-pl-group' },
+                h('button', {
+                  key: 'pl-clear', className: 'vd-mini', title: t('playlistClear'), 'aria-label': t('playlistClear'),
+                  disabled: !playlist.length,
+                  onClick: () => { stopPlaylist(); setPlaylist([]); },
+                }, '✕'),
+              ),
+              h('label', { className: 'vd-check vd-pl-loop' },
                 h('input', {
                   type: 'checkbox', checked: playlistLoop,
                   onChange: (e) => setPlaylistLoop(e.target.checked),
@@ -2089,16 +2115,23 @@ window.__ModuleLoader__.load({
                 t('playlistLoop'),
               ),
             ),
-          ),
-          h('div', { className: 'vd-pl-status' },
-            t('playlistStatus') + ': ' + (playlistActive
-              ? t('playlistPlaying') + ' ' + (playlistIndexRef.current + 1) + '/' + playlist.length +
-                (playlist[playlistIndexRef.current] ? ' · ' + t('playlistNow') + ': ' + sourceName(playlist[playlistIndexRef.current].sourceId) : '')
-              : (playlist.length ? t('playlistIdle') : t('playlistEmpty'))),
-          ),
-          plMsg ? h('div', { className: 'vd-pl-msg', key: 'vd-pl-msg' }, plMsg) : null,
-          h('div', {
-            className: 'vd-playlist pl-dropzone' + (plDragOver ? ' pl-dragover' : ''),
+            ),
+            h('div', { className: 'vd-pl-status' + (playlistActive ? ' is-playing' : '') },
+              h('span', { className: 'vd-pl-status-dot' }),
+              h('span', null, t('playlistStatus') + ': '),
+              playlistActive
+                ? h('span', null,
+                    t('playlistPlaying') + ' ',
+                    h('b', null, (playlistIndexRef.current + 1) + '/' + playlist.length),
+                    playlist[playlistIndexRef.current]
+                      ? ' · ' + t('playlistNow') + ': ' + sourceName(playlist[playlistIndexRef.current].sourceId)
+                      : '',
+                  )
+                : h('span', null, playlist.length ? t('playlistIdle') : t('playlistEmpty')),
+            ),
+            plMsg ? h('div', { className: 'vd-pl-msg', key: 'vd-pl-msg' }, plMsg) : null,
+            h('div', {
+              className: 'vd-playlist vd-pl-dropzone' + (plDragOver ? ' pl-dragover' : ''),
             onDragOver: (e) => {
               if (!e.dataTransfer) return;
               if (Array.prototype.indexOf.call(e.dataTransfer.types, 'application/x-vd-source') < 0) return;
@@ -2117,47 +2150,52 @@ window.__ModuleLoader__.load({
               e.preventDefault(); e.stopPropagation(); setPlDragOver(false);
               addPlaylistEntry(Number(raw));
             },
-          },
-            playlist.length
-              ? playlist.map((entry, i) => h('div', {
-                  key: entry.id,
-                  className: 'vd-pl-row' + (playlistActive && i === playlistIndex ? ' is-current' : ''),
-                },
-                h('span', { className: 'vd-pl-num' }, String(i + 1)),
-                h('span', {
-                  className: 'vd-pl-dot',
-                  style: { background: (sources.find((x) => x.id === entry.sourceId) || {}).color || '#777' },
-                }),
-                h('span', {
-                  className: 'vd-pl-name' + (!sources.some((x) => x.id === entry.sourceId) ? ' vd-pl-missing' : ''),
-                  title: sourceName(entry.sourceId),
-                  onClick: () => { if (sources.some((x) => x.id === entry.sourceId)) setPreview(entry.sourceId); },
-                }, sourceName(entry.sourceId)),
-                h('input', {
-                  className: 'vd-pl-dur', type: 'number', min: 0, max: 3600, step: 1,
-                  value: entry.duration,
-                  title: t('playlistUseVideo'),
-                  'aria-label': t('playlistDuration'),
-                  onChange: (e) => patchPlaylistEntry(entry.id, { duration: Math.max(0, Math.min(3600, Number(e.target.value) || 0)) }),
-                }),
-                h('select', {
-                  className: 'vd-pl-trans', value: entry.transition,
-                  'aria-label': t('playlistTrans'),
-                  onChange: (e) => patchPlaylistEntry(entry.id, { transition: e.target.value }),
-                },
-                  h('option', { value: '' }, t('playlistInherit')),
-                  TRANSITIONS.map((tr) => h('option', { value: tr, key: tr }, transLabel(tr))),
-                ),
-                h('button', { className: 'vd-mini', title: t('moveUp'), 'aria-label': t('moveUp'),
-                  disabled: i === 0, onClick: () => movePlaylistEntry(entry.id, -1) }, '↑'),
-                h('button', { className: 'vd-mini', title: t('moveDown'), 'aria-label': t('moveDown'),
-                  disabled: i === playlist.length - 1, onClick: () => movePlaylistEntry(entry.id, 1) }, '↓'),
-                h('button', { className: 'vd-mini', title: t('remove'), 'aria-label': t('remove'),
-                  onClick: () => removePlaylistEntry(entry.id) }, '✕'),
-              ))
-              : h('div', { className: 'vd-pl-drop-hint' }, t('playlistDropHint')),
-          ),
-          h('div', { className: 'vd-output-hint' }, t('playlistHint')),
+            },
+              playlist.length
+                ? playlist.map((entry, i) => h('div', {
+                    key: entry.id,
+                    className: 'vd-pl-row' + (playlistActive && i === playlistIndex ? ' is-current' : ''),
+                  },
+                    h('span', { className: 'vd-pl-num' }, String(i + 1)),
+                    h('span', {
+                      className: 'vd-pl-dot',
+                      style: { background: (sources.find((x) => x.id === entry.sourceId) || {}).color || '#777' },
+                    }),
+                    h('span', {
+                      className: 'vd-pl-name' + (!sources.some((x) => x.id === entry.sourceId) ? ' vd-pl-missing' : ''),
+                      title: sourceName(entry.sourceId),
+                      onClick: () => { if (sources.some((x) => x.id === entry.sourceId)) setPreview(entry.sourceId); },
+                    }, sourceName(entry.sourceId)),
+                    h('input', {
+                      className: 'vd-pl-dur', type: 'number', min: 0, max: 3600, step: 1,
+                      value: entry.duration,
+                      title: t('playlistUseVideo'),
+                      'aria-label': t('playlistDuration'),
+                      onChange: (e) => patchPlaylistEntry(entry.id, { duration: Math.max(0, Math.min(3600, Number(e.target.value) || 0)) }),
+                    }),
+                    h('select', {
+                      className: 'vd-pl-trans', value: entry.transition,
+                      'aria-label': t('playlistTrans'),
+                      onChange: (e) => patchPlaylistEntry(entry.id, { transition: e.target.value }),
+                    },
+                      h('option', { value: '' }, t('playlistInherit')),
+                      TRANSITIONS.map((tr) => h('option', { value: tr, key: tr }, transLabel(tr))),
+                    ),
+                    h('div', { className: 'vd-pl-ops' },
+                      h('button', { className: 'vd-mini', title: t('moveUp'), 'aria-label': t('moveUp'),
+                        disabled: i === 0, onClick: () => movePlaylistEntry(entry.id, -1) }, '↑'),
+                      h('button', { className: 'vd-mini', title: t('moveDown'), 'aria-label': t('moveDown'),
+                        disabled: i === playlist.length - 1, onClick: () => movePlaylistEntry(entry.id, 1) }, '↓'),
+                      h('button', { className: 'vd-mini', title: t('remove'), 'aria-label': t('remove'),
+                        onClick: () => removePlaylistEntry(entry.id) }, '✕'),
+                    ),
+                  ))
+                : h('div', { className: 'vd-pl-drop-hint' },
+                    h('div', { className: 'vd-pl-drop-icon' }, '▤'),
+                    h('div', null, t('playlistDropHint')),
+                  ),
+            ),
+            h('div', { className: 'vd-output-hint' }, t('playlistHint')),
         ),
         h('input', {
           ref: fileInputRef, type: 'file', accept: 'image/*,video/*',
