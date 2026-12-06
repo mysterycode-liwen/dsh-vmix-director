@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       moveUp: '上移', moveDown: '下移', save: '保存', cancel: '取消',
       // 新增：混音台
       mixer: '音频混音台', volume: '音量', mute: '静音', solo: '独奏',
-      masterVolume: '节目音量',
+      masterVolume: '主音量', masterMute: '主静音', afv: '音频跟随视频', vu: '电平', db: '分贝', muteAll: '全部静音', clearSolo: '清除 Solo',
       // 字幕源文字
       overlayTitle: '标题文字', overlaySubtitle: '副标题文字',
       // 新增：快捷键
@@ -101,7 +101,7 @@ window.__ModuleLoader__.load({
       addInput: 'Add input', edit: 'Rename', remove: 'Remove',
       moveUp: 'Move up', moveDown: 'Move down', save: 'Save', cancel: 'Cancel',
       mixer: 'Audio mixer', volume: 'Volume', mute: 'Mute', solo: 'Solo',
-      masterVolume: 'Program volume',
+      masterVolume: 'Master volume', masterMute: 'Master mute', afv: 'Audio follow video', vu: 'Level', db: 'dB', muteAll: 'Mute all', clearSolo: 'Clear solo',
       overlayTitle: 'Title text', overlaySubtitle: 'Subtitle text',
       shortcuts: 'Shortcuts', shortcutHint: 'Space=CUT · Enter=AUTO · 1-9=preview',
       // Media (image/video)
@@ -149,11 +149,13 @@ window.__ModuleLoader__.load({
     const PALETTE = ['#3f6fd8', '#2f9e77', '#b07a35', '#8e5bb5', '#c0455f', '#2f8fa8', '#7a8b2f', '#a85f2f'];
     function colorAt(i) { return PALETTE[i % PALETTE.length]; }
     const INITIAL_SOURCES = [
-      { id: 1, name: 'CAM 1', kind: 'CAM', color: '#3f6fd8', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
-      { id: 2, name: 'CAM 2', kind: 'CAM', color: '#2f9e77', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
-      { id: 3, name: 'SCREEN', kind: 'SCREEN', color: '#b07a35', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
-      { id: 4, name: 'VIDEO', kind: 'VIDEO', color: '#8e5bb5', volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 1, name: 'CAM 1', kind: 'CAM', color: '#3f6fd8', volume: 80, muted: false, solo: false, afv: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 2, name: 'CAM 2', kind: 'CAM', color: '#2f9e77', volume: 80, muted: false, solo: false, afv: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 3, name: 'SCREEN', kind: 'SCREEN', color: '#b07a35', volume: 80, muted: false, solo: false, afv: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
+      { id: 4, name: 'VIDEO', kind: 'VIDEO', color: '#8e5bb5', volume: 80, muted: false, solo: false, afv: false, autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10, transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0, ovAnim: 'fade' },
     ];
+    // 0-100 线性音量 -> dB 显示（vMix 风格推子读数）；0 视作 -∞。
+    function formatDb(v) { const n = Number(v) || 0; return n <= 0 ? '-\u221e dB' : (20 * Math.log10(n / 100)).toFixed(1) + ' dB'; }
     const TRANSITIONS = ['fade', 'wipe', 'zoom', 'slide', 'dissolve'];
     let nextSourceId = 5;
     let nextPlaylistId = 1;
@@ -209,6 +211,8 @@ window.__ModuleLoader__.load({
         version: 1, savedAt: Date.now(),
         nextSourceId: c.nextSourceId,
         sources: c.sources,
+        masterVolume: (typeof c.masterVolume === 'number' ? c.masterVolume : 100),
+        masterMute: !!c.masterMute,
         program: c.program, preview: c.preview,
         duration: c.duration, transition: c.transition,
         slideEnabled: c.slideEnabled, slideInterval: c.slideInterval,
@@ -233,7 +237,7 @@ window.__ModuleLoader__.load({
         if (x.mediaTime !== undefined && (typeof x.mediaTime !== 'number' || !isFinite(x.mediaTime) || x.mediaTime < 0)) return false;
         if (x.titleText !== undefined && typeof x.titleText !== 'string') return false;
         if (x.subtitleText !== undefined && typeof x.subtitleText !== 'string') return false;
-        for (const b of ['muted', 'solo', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled']) {
+        for (const b of ['muted', 'solo', 'afv', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled']) {
           if (x[b] !== undefined && typeof x[b] !== 'boolean') return false;
         }
         if (x.overlayZ !== undefined && (typeof x.overlayZ !== 'number' || !isFinite(x.overlayZ) || x.overlayZ < 0 || x.overlayZ > 999)) return false;
@@ -272,11 +276,13 @@ window.__ModuleLoader__.load({
         }
       }
       if (c.playlistLoop !== undefined && typeof c.playlistLoop !== 'boolean') return false;
+      if (c.masterVolume !== undefined && (typeof c.masterVolume !== 'number' || !isFinite(c.masterVolume) || c.masterVolume < 0 || c.masterVolume > 100)) return false;
+      if (c.masterMute !== undefined && typeof c.masterMute !== 'boolean') return false;
       return true;
     }
 
     const STYLES = `
-.vd-root{position:relative;--vd-bg:var(--dsw-alias-bg-layer-2,#202126);--vd-bg2:var(--dsw-alias-bg-layer-3,#18191d);--vd-line:var(--dsw-alias-border-l2,#36373b);--vd-line2:var(--dsw-alias-border-l1,rgba(127,127,127,.24));--vd-fg:var(--dsw-alias-label-primary,#e6e6e6);--vd-fg2:var(--dsw-alias-label-secondary,#c6c9d0);--vd-fg3:var(--dsw-alias-label-tertiary,#9aa0a6);--vd-brand:var(--dsw-alias-brand-primary,#5686fe);--vd-ok:var(--dsw-alias-state-success-primary,#22a06b);--vd-bad:var(--dsw-alias-state-error-primary,#ef4444);--vd-warn:var(--dsw-alias-state-warn-primary,#f59e0b);box-sizing:border-box;display:flex;flex-direction:column;gap:14px;height:100%;min-height:520px;padding:16px 18px 20px;overflow:auto;background:var(--vd-bg);color:var(--vd-fg);font:13px/1.5 inherit}
+.vd-root{position:relative;--vd-bg:var(--dsw-alias-bg-layer-2,#202126);--vd-bg2:var(--dsw-alias-bg-layer-3,#18191d);--vd-line:var(--dsw-alias-border-l2,#36373b);--vd-line2:var(--dsw-alias-border-l1,rgba(127,127,127,.24));--vd-fg:var(--dsw-alias-label-primary,#e6e6e6);--vd-fg2:var(--dsw-alias-label-secondary,#c6c9d0);--vd-fg3:var(--dsw-alias-label-tertiary,#9aa0a6);--vd-brand:var(--dsw-alias-brand-primary,#5686fe);--vd-ok:var(--dsw-alias-state-success-primary,#22a06b);--vd-bad:var(--dsw-alias-state-error-primary,#ef4444);--vd-warn:var(--dsw-alias-state-warn-primary,#f59e0b);box-sizing:border-box;container-type:inline-size;container-name:vdroot;display:flex;flex-direction:column;gap:14px;height:100%;min-height:520px;padding:16px 18px 20px;overflow:auto;background:var(--vd-bg);color:var(--vd-fg);font:13px/1.5 inherit}
 .vd-root *{box-sizing:border-box}
 .vd-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--vd-line2)}
 .vd-title{font-size:16px;font-weight:650;letter-spacing:.2px;color:var(--vd-fg)}
@@ -350,9 +356,31 @@ window.__ModuleLoader__.load({
 .vd-mini:disabled{opacity:.35;cursor:not-allowed}
 .vd-mini.is-active{border-color:var(--vd-bad);color:var(--vd-bad)}
 .vd-mini.is-solo{border-color:var(--vd-warn);color:var(--vd-warn)}
-.vd-mixer{display:flex;align-items:center;gap:6px;margin-top:5px}
-.vd-fader{flex:1;min-width:0;height:4px;accent-color:var(--vd-brand);cursor:pointer}
+.vd-mixer{display:flex;align-items:center;gap:7px;margin-top:6px;padding:5px 7px;border:1px solid var(--vd-line2);border-radius:8px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(0,0,0,.14))}
+.vd-fader{flex:1;min-width:0;height:5px;appearance:none;-webkit-appearance:none;border-radius:3px;background:var(--vd-line);background-image:repeating-linear-gradient(90deg,transparent 0,transparent 9px,rgba(255,255,255,.18) 9px,rgba(255,255,255,.18) 10px);accent-color:var(--vd-brand);cursor:pointer}
+.vd-fader::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:12px;height:18px;border-radius:3px;background:linear-gradient(180deg,#eceff5,#8f96a2);border:1px solid rgba(0,0,0,.55);box-shadow:0 1px 3px rgba(0,0,0,.55);cursor:pointer}
+.vd-fader::-moz-range-track{height:5px;border-radius:3px;background:repeating-linear-gradient(90deg,var(--vd-line) 0,var(--vd-line) 9px,rgba(255,255,255,.18) 9px,rgba(255,255,255,.18) 10px)}
+.vd-fader::-moz-range-thumb{width:12px;height:18px;border-radius:3px;background:linear-gradient(180deg,#eceff5,#8f96a2);border:1px solid rgba(0,0,0,.55);cursor:pointer}
 .vd-vol-num{min-width:26px;text-align:right;font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--vd-fg3)}
+.vd-mini.is-afv{border-color:var(--vd-brand);color:var(--vd-brand)}
+.vd-mini.is-muteall{border-color:var(--vd-bad);color:var(--vd-bad)}
+.vd-vu{width:11px;min-width:11px;height:28px;border:1px solid var(--vd-line);border-radius:3px;background:var(--vd-bg2);position:relative;overflow:hidden;display:block}
+.vd-vu i{position:absolute;left:0;right:0;bottom:0;height:0%;background:linear-gradient(to top,#22a06b 0%,#22a06b 55%,#f59e0b 78%,#ef4444 100%);transition:height 60ms linear}
+.vd-vu i::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0,transparent 2px,rgba(0,0,0,.42) 2px,rgba(0,0,0,.42) 3px)}
+.vd-vu-peak{position:absolute;left:0;right:0;bottom:0;height:2px;background:#fff;box-shadow:0 0 2px #fff;pointer-events:none;transition:bottom 80ms linear}
+.vd-vu-clip{position:absolute;top:0;left:0;right:0;height:4px;background:var(--vd-bad);opacity:0;pointer-events:none}
+.vd-vu.is-clip .vd-vu-clip{opacity:1;animation:vd-clip-blink .5s steps(2,end) infinite}
+@keyframes vd-clip-blink{0%,100%{opacity:1}50%{opacity:.3}}
+.vd-vu.master{width:15px;min-width:15px;height:34px}
+.vd-vol-num.dB{min-width:44px}
+.vd-mix-layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+.vd-mix-panel{min-width:0;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--vd-line);border-radius:10px;background:var(--vd-bg)}
+.vd-mix-panel-head{padding:2px 2px 6px;border-bottom:1px solid var(--vd-line2);font-size:10.5px;font-weight:700;letter-spacing:1px;color:var(--vd-fg3)}
+.vd-mix-row{display:flex;align-items:center;gap:6px;min-width:0}
+.vd-mix-row.is-master{margin-top:4px;padding-top:8px;border-top:1px solid var(--vd-line2)}
+.vd-mix-name{width:52px;min-width:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--vd-fg2)}
+.vd-mix-row .vd-mixer{flex:1;margin-top:0}
+@container vdroot (max-width:640px){.vd-mix-layout{grid-template-columns:1fr}}
 .vd-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .vd-add{border-color:var(--vd-ok);color:var(--vd-ok)}
 .vd-add:hover:not(:disabled){background:rgba(34,160,107,.13);border-color:var(--vd-ok)}
@@ -444,6 +472,40 @@ window.__ModuleLoader__.load({
 .vd-pl-trans{width:80px;min-width:80px;cursor:pointer}
 .vd-pl-ops{display:flex;gap:2px;opacity:.5;transition:opacity .14s}
 .vd-pl-row:hover .vd-pl-ops,.vd-pl-row.is-current .vd-pl-ops{opacity:1}
+/* ===== vMix 专业控制台视觉增强（纯 CSS 覆盖，不动结构/ref/字典） ===== */
+.vd-root{gap:10px;padding:12px 14px 16px}
+.vd-section{padding:10px;position:relative;box-shadow:0 3px 14px rgba(0,0,0,.16)}
+.vd-section::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:linear-gradient(180deg,var(--vd-brand),transparent 78%);opacity:.5}
+.vd-top{padding-bottom:9px;position:relative}
+.vd-top::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--vd-bad),var(--vd-warn) 34%,var(--vd-brand) 67%,var(--vd-ok));opacity:.6}
+.vd-top .vd-btn{min-height:30px;font-size:12px}
+.vd-top .vd-btn-output{border-color:var(--vd-ok);color:#fff;background:color-mix(in srgb,var(--vd-ok) 78%,#000);font-weight:800;box-shadow:0 2px 10px color-mix(in srgb,var(--vd-ok) 25%,transparent)}
+.vd-top .vd-btn-output.is-on{background:var(--vd-bad);border-color:var(--vd-bad);box-shadow:0 2px 12px color-mix(in srgb,var(--vd-bad) 42%,transparent)}
+.vd-top .vd-btn-output:hover:not(:disabled){filter:brightness(1.12)}
+.vd-bus.pgm{border-color:color-mix(in srgb,var(--vd-bad) 52%,var(--vd-line));box-shadow:0 0 0 1px color-mix(in srgb,var(--vd-bad) 12%,transparent),0 6px 18px rgba(0,0,0,.24)}
+.vd-bus.pgm .vd-bus-head{background:linear-gradient(90deg,color-mix(in srgb,var(--vd-bad) 18%,transparent),transparent);border-bottom-color:color-mix(in srgb,var(--vd-bad) 32%,var(--vd-line2))}
+.vd-bus.pgm .vd-bus-head::after{content:"ON AIR";flex:none;white-space:nowrap;margin-left:auto;font-size:9px;font-weight:800;letter-spacing:1px;padding:1px 5px;border-radius:4px;background:var(--vd-bad);color:#fff}
+.vd-bus.pgm .vd-bus-head .vd-dot{box-shadow:0 0 9px var(--vd-bad);animation:vd-tally-pulse 1.6s ease-in-out infinite}
+.vd-bus.pvw .vd-bus-head{background:linear-gradient(90deg,color-mix(in srgb,var(--vd-ok) 14%,transparent),transparent)}
+.vd-bus.pvw .vd-bus-head::after{content:"PVW";flex:none;white-space:nowrap;margin-left:auto;font-size:9px;font-weight:800;letter-spacing:1px;padding:1px 5px;border-radius:4px;background:color-mix(in srgb,var(--vd-ok) 55%,#000);color:#fff}
+.vd-bus.pvw .vd-bus-head .vd-dot{box-shadow:0 0 8px var(--vd-ok)}
+@keyframes vd-tally-pulse{0%,100%{opacity:1}50%{opacity:.38}}
+@media (prefers-reduced-motion:reduce){.vd-bus.pgm .vd-bus-head .vd-dot{animation:none}}
+.vd-bus.pgm .vd-thumb{border:1px solid color-mix(in srgb,var(--vd-bad) 55%,transparent);box-shadow:inset 0 0 30px color-mix(in srgb,var(--vd-bad) 8%,transparent)}
+.vd-bus.pvw .vd-thumb{border:1px solid color-mix(in srgb,var(--vd-ok) 40%,transparent)}
+.vd-bus-body{padding:6px}
+.vd-ctl{padding:8px;gap:7px;background:linear-gradient(180deg,var(--vd-bg2),color-mix(in srgb,var(--vd-bg) 55%,var(--vd-bg2)))}
+.vd-btn-auto{font-size:14px;letter-spacing:1.4px;padding:7px}
+.vd-btn-cut{font-size:13px}
+.vd-ctl-ov .vd-mini{height:28px}
+.vd-src{padding:7px;border-radius:10px}
+.vd-src.is-program{box-shadow:0 0 0 1px color-mix(in srgb,var(--vd-bad) 24%,transparent),0 3px 12px rgba(0,0,0,.2)}
+.vd-src.is-preview{box-shadow:0 0 0 1px color-mix(in srgb,var(--vd-ok) 22%,transparent)}
+.vd-mix-panel{box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+.vd-mix-row.is-master .vd-mix-name{color:var(--vd-brand);font-weight:700}
+.vd-transport{background:color-mix(in srgb,var(--vd-bg2) 70%,transparent)}
+@container vdroot (max-width:560px){.vd-buses{grid-template-columns:minmax(0,1fr) 128px minmax(0,1fr);gap:8px}}
+@container vdroot (max-width:380px){.vd-buses{grid-template-columns:1fr}}
 `;
 
 
@@ -483,7 +545,7 @@ window.__ModuleLoader__.load({
           'aria-label': t('resetOne') + ' ' + label,
           onClick: () => patch(src.id, { [key]: def }) }, '↺'));
     }
-    function Thumb({ source, badge, playing, mediaTime, loop, onDuration, onEnded, muted, volume }) {
+    function Thumb({ source, badge, playing, mediaTime, loop, onDuration, onEnded, muted, volume, onVideo }) {
       if (!source) return h('div', { className: 'vd-thumb' });
       const kind = source.mediaKind || '';
       // 面板缩略图也实时反映变换+裁剪（输出页同样应用），让编辑时即刻可见。
@@ -516,7 +578,7 @@ window.__ModuleLoader__.load({
           ? h('img', { className: 'vd-media on', src: url, alt: '', style: tfStyle })
           : hasMedia && kind === 'video'
             ? h('video', {
-              className: 'vd-media on', src: url, style: tfStyle,
+              className: 'vd-media on', crossOrigin: 'anonymous', src: url, style: tfStyle,
               muted: muted !== false, // 默认静音（预览/源卡片）；节目总线未输出时可传 false 发声
               volume: (typeof volume === 'number' && volume >= 0 && volume <= 1) ? volume : 1,
               playsInline: true,
@@ -524,6 +586,7 @@ window.__ModuleLoader__.load({
               onLoadedMetadata: onDuration ? (e) => onDuration(e.target.duration) : undefined,
               onEnded: onEnded && !loop ? () => onEnded() : undefined,
               ref: (node) => {
+                if (onVideo) { try { onVideo(node, source.id); } catch (_) {} }
                 if (!node) return;
                 try {
                   // 主动同步静音/音量（React 对 volume 这类 DOM property 更新不可靠），须在 play 前设好。
@@ -601,6 +664,9 @@ window.__ModuleLoader__.load({
       // 面板 WebView 无自动播放豁免：首次用户交互前，PGM 视频静音播放（保证画面/进度正常），
       // 首次交互后解锁有声，避免浏览器拦截有声自动播放导致静默无声。
       const [audioUnlocked, setAudioUnlocked] = useState(false);
+      // 独立 Master 主输出总线：全局增益 + 一键静音（vMix 风格，与单个源音量独立）。
+      const [masterVolume, setMasterVolume] = useState(() => initCfg && typeof initCfg.masterVolume === 'number' ? initCfg.masterVolume : 100);
+      const [masterMute, setMasterMute] = useState(() => !!(initCfg && initCfg.masterMute));
       const [outputOpening, setOutputOpening] = useState(false);
       const [outputInfo, setOutputInfo] = useState('');
       const [outputError, setOutputError] = useState(false);
@@ -654,6 +720,12 @@ window.__ModuleLoader__.load({
       const playlistDurRef = useRef(duration); playlistDurRef.current = duration;
       const playlistTransRef = useRef(transition); playlistTransRef.current = transition;
       const sourcesVerRef = useRef(0); sourcesVerRef.current = sources;
+      // 音频混音台：所有实时值走 ref，避免 rAF / ref 回调拿到过期闭包。
+      const masterVolumeRef = useRef(masterVolume); masterVolumeRef.current = masterVolume;
+      const masterMuteRef = useRef(masterMute); masterMuteRef.current = masterMute;
+      const audioUnlockedRef = useRef(audioUnlocked); audioUnlockedRef.current = audioUnlocked;
+      const outputOpenRef = useRef(outputOpen); outputOpenRef.current = outputOpen;
+      const audioRef = useRef({ ctx: null, master: null, nodes: new Map(), levels: new Map(), peaks: new Map(), peakVal: new Map(), peakAt: new Map(), clips: new Map(), srcCache: new WeakMap(), frame: 0, lastPaint: 0 });
       // 字幕源占用节目通道时，底层画面保持上一次的普通节目源，继续播放。
       const lastNonTitleProgramRef = useRef(initCfg
         ? (initCfg.sources.some((s) => s.id === initCfg.program && s.kind !== 'TITLE') ? initCfg.program
@@ -664,6 +736,107 @@ window.__ModuleLoader__.load({
       function sourceName(id) {
         const s = sourcesRef.current.find((x) => x.id === id);
         return s ? s.name : t('playlistNoSource');
+      }
+
+      // ===== 音频混音台引擎（Web Audio）=====
+      // 每个视频元素只建一次 MediaElementAudioSourceNode：
+      //   src → meterGain → analyser → 静音 sink → destination（仅供 VU 取电平，不发声）
+      //   src → outGain → masterGain → destination（面板监听，只有 PGM 元素且输出未开时才出声）
+      // 输出窗口是独立进程，音频由它自己承担；面板只做监视，避免所有源同时发声。
+      function audibleLevel(src) {
+        if (!src || src.kind === 'TITLE') return 0;
+        const anySolo = sourcesRef.current.some((x) => x.solo);
+        const afvOn = !src.afv || src.id === programRef.current
+          || (ovChannelsRef.current || []).some((ch) => ch.on && ch.sourceId === src.id);
+        if (!afvOn || src.muted || (anySolo && !src.solo)) return 0;
+        return Math.max(0, Math.min(100, Number(src.volume) || 0)) / 100;
+      }
+      function ensureAudio() {
+        const a = audioRef.current;
+        if (a.ctx) { if (a.ctx.state === 'suspended') a.ctx.resume().catch(() => {}); return a; }
+        try {
+          const Ctor = window.AudioContext || window.webkitAudioContext;
+          if (!Ctor) return a;
+          const ctx = new Ctor();
+          const master = ctx.createGain();
+          master.gain.value = masterMuteRef.current ? 0 : masterVolumeRef.current / 100;
+          master.connect(ctx.destination);
+          a.ctx = ctx; a.master = master;
+        } catch (_) {}
+        return a;
+      }
+      function registerVideo(el, id, role) {
+        const a = audioRef.current;
+        const key = id + ':' + role;
+        // 只摘下游支路并可断开源节点的输出边；MediaElementAudioSourceNode 本身保持有效，
+        // 同一个 <video> 元素只能 createMediaElementSource 一次（第二次必抛 InvalidStateError）。
+        const detach = (n) => {
+          try { n.src.disconnect(); n.meter.disconnect(); n.out.disconnect(); n.an.disconnect(); n.sink.disconnect(); } catch (_) {}
+        };
+        if (!el) {
+          // React 的 inline ref 每次渲染都会先用 null 调用旧 ref 再用节点调用新 ref。
+          // 这里绝不能销毁源节点，只需摘掉下游并允许下一次以同一元素重新接线。
+          const n = a.nodes.get(key);
+          if (n) { detach(n); a.nodes.delete(key); }
+          return;
+        }
+        if (typeof el.play !== 'function') return;
+        const aa = ensureAudio();
+        if (!aa.ctx) return;
+        const n0 = a.nodes.get(key);
+        if (n0 && n0.el === el) {
+          // 同一元素同一槽位：仅更新元数据，避免重建图
+          n0.id = id; n0.role = role;
+          syncGains();
+          return;
+        }
+        // 元素级缓存：同一 <video> 的源节点只创建一次，跨 ref 重绑/换源复用
+        let cached = a.srcCache.get(el);
+        if (!cached || cached.ctx !== aa.ctx) {
+          try {
+            const src = aa.ctx.createMediaElementSource(el);
+            cached = { ctx: aa.ctx, src: src };
+            a.srcCache.set(el, cached);
+          } catch (_) { return; }
+        }
+        if (n0) { detach(n0); a.nodes.delete(key); }
+        // 同一 DOM 元素被 React 复用到别的槽位（如 PGM 换源）时，先摘掉旧下游
+        a.nodes.forEach((m, k) => { if (m.el === el) { detach(m); a.nodes.delete(k); } });
+        try {
+          const meter = aa.ctx.createGain(); meter.gain.value = 0;
+          const an = aa.ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.55;
+          const sink = aa.ctx.createGain(); sink.gain.value = 0; // 保持图被拉取，但不发声
+          const out = aa.ctx.createGain(); out.gain.value = 0;
+          cached.src.connect(meter); meter.connect(an); an.connect(sink); sink.connect(aa.ctx.destination);
+          cached.src.connect(out); out.connect(aa.master);
+          a.nodes.set(key, { el: el, id: id, role: role, src: cached.src, meter: meter, an: an, out: out, sink: sink,
+            data: new Float32Array(an.fftSize) });
+          syncGains();
+        } catch (_) {}
+      }
+      // 一键混音操作：全部静音/取消、清除所有 Solo（标题源无音频，跳过）
+      function muteAllSources() {
+        setSources((list) => {
+          const anyOn = list.some((s) => s.kind !== 'TITLE' && !s.muted);
+          return list.map((s) => s.kind === 'TITLE' ? s : (s.muted === anyOn ? s : { ...s, muted: anyOn }));
+        });
+      }
+      function clearAllSolo() {
+        setSources((list) => list.map((s) => s.solo ? { ...s, solo: false } : s));
+      }
+      function syncGains() {
+        const a = audioRef.current;
+        if (!a.ctx) return;
+        const mv = masterMuteRef.current ? 0 : masterVolumeRef.current / 100;
+        try { a.master.gain.value = mv; } catch (_) {}
+        a.nodes.forEach((n) => {
+          const src = sourcesRef.current.find((x) => x.id === n.id);
+          const lv = audibleLevel(src);
+          try {
+            n.meter.gain.value = lv * mv;
+            n.out.gain.value = (n.role === 'pgm' && !outputOpenRef.current && audioUnlockedRef.current) ? lv : 0;
+          } catch (_) {}
+        });
       }
 
       useEffect(() => () => {
@@ -686,11 +859,96 @@ window.__ModuleLoader__.load({
         };
       }, [audioUnlocked]);
 
+      // 推子/静音/Solo/AFV/Master/输出开关变化时重算 Web Audio 增益。
+      useEffect(() => { ensureAudio(); syncGains(); },
+        [audioUnlocked, masterVolume, masterMute, sources, ovChannels, program, outputOpen]);
+
+      // VU 电平表：rAF 采集 analyser，50ms 直写 DOM（不触发 React 重渲染）。
+      useEffect(() => {
+        const a = audioRef.current;
+        let live = true;
+        function frame() {
+          if (!live) return;
+          const ctx = a.ctx;
+          if (ctx && ctx.state === 'running') {
+            let masterSq = 0, masterMx = 0;
+            const tNow = performance.now();
+            a.nodes.forEach((n) => {
+              let sum = 0, mx = 0;
+              try { n.an.getFloatTimeDomainData(n.data); } catch (_) { return; }
+              for (let i = 0; i < n.data.length; i++) {
+                const v = n.data[i]; sum += v * v;
+                const av = v < 0 ? -v : v; if (av > mx) mx = av;
+              }
+              const rms = Math.sqrt(sum / n.data.length);
+              const pct = rms < 0.002 ? 0 : Math.min(100, Math.round(rms * 320));
+              const key = n.id + ':' + n.role;
+              const prev = a.levels.get(key) || 0;
+              a.levels.set(key, pct > prev ? pct : Math.max(pct, prev * 0.86));
+              // 峰值保持：上升立即跟随，保持 900ms 后缓慢回落
+              const prevPeak = a.peaks.get(key) || 0;
+              if (pct >= prevPeak) { a.peaks.set(key, pct); a.peakVal.set(key, pct); a.peakAt.set(key, tNow); }
+              else {
+                const held = tNow - (a.peakAt.get(key) || 0);
+                const anchor = a.peakVal.get(key) || prevPeak;
+                a.peaks.set(key, held < 900 ? anchor : Math.max(pct, anchor - (held - 900) * 0.08));
+              }
+              // 削波：采样峰值接近满刻度点亮 CLIP 灯（保持 1200ms，由 DOM 写入判断）
+              if (mx > masterMx) masterMx = mx;
+              if (mx >= 0.97) a.clips.set(key, tNow);
+            });
+            // 主电平：每个源只计一次（优先 PGM 槽位），避免同一源的多份监看节点
+            // 电平平方累加造成约 +4.8dB 虚高
+            const counted = new Set();
+            const countNode = (n) => {
+              if (counted.has(n.id)) return;
+              counted.add(n.id);
+              const lv = a.levels.get(n.id + ':' + n.role) || 0;
+              masterSq += lv * lv / 10000;
+            };
+            a.nodes.forEach((n) => { if (n.role === 'pgm') countNode(n); });
+            a.nodes.forEach((n) => countNode(n));
+            a.levels.set('master', Math.min(100, Math.round(Math.sqrt(masterSq) * 100)));
+             const mp = a.levels.get('master'), mpk = a.peaks.get('master') || 0;
+             if (mp >= mpk) { a.peaks.set('master', mp); a.peakVal.set('master', mp); a.peakAt.set('master', tNow); }
+             else { const held = tNow - (a.peakAt.get('master') || 0); const anchor = a.peakVal.get('master') || mpk; a.peaks.set('master', held < 900 ? anchor : Math.max(mp, anchor - (held - 900) * 0.08)); }
+             if (masterMx >= 0.97) a.clips.set('master', tNow);
+            const now = performance.now();
+            if (now - a.lastPaint > 50) {
+              a.lastPaint = now;
+              const bars = (panelRef.current || document).querySelectorAll('.vd-vu[data-src]');
+              for (let i = 0; i < bars.length; i++) {
+                const bar = bars[i], src = bar.getAttribute('data-src'), kids = bar.children;
+                if (kids[0]) kids[0].style.height = (a.levels.get(src) || 0) + '%';
+                if (kids[1]) kids[1].style.bottom = Math.min(98, a.peaks.get(src) || 0) + '%';
+                if (kids[2]) {
+                  const ct = a.clips.get(src) || 0;
+                  const clipped = ct > 0 && (now - ct < 1200);
+                  if (clipped !== bar.classList.contains('is-clip')) bar.classList.toggle('is-clip', clipped);
+                }
+              }
+            }
+          }
+          a.frame = requestAnimationFrame(frame);
+        }
+        a.frame = requestAnimationFrame(frame);
+        return () => {
+          live = false;
+          if (a.frame) cancelAnimationFrame(a.frame);
+          a.nodes.forEach((n) => { try { n.src.disconnect(); n.meter.disconnect(); n.out.disconnect(); n.an.disconnect(); n.sink.disconnect(); } catch (_) {} });
+          a.nodes.clear();
+          a.levels.clear(); a.peaks.clear(); a.peakVal.clear(); a.peakAt.clear(); a.clips.clear();
+          a.srcCache = new WeakMap();
+          if (a.ctx) { try { a.ctx.close(); } catch (_) {} a.ctx = null; a.master = null; }
+        };
+      }, []);
+
       // 配置自动保存：localStorage + Host 磁盘双写（媒体文件本体由 Host 保存，不写入配置）。
       useEffect(() => {
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
           slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
+          masterVolume, masterMute,
         });
         try { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch (e) { /* storage unavailable or full */ }
         if (hostInitRef.current) {
@@ -699,7 +957,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify(cfg),
           }).catch(() => {});
         }
-      }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels, playlist, playlistLoop]);
+      }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels, playlist, playlistLoop, masterVolume, masterMute]);
 
       // 启动异步校正：从 Host 磁盘恢复（localStorage 在 dsh-app://app 下可能不持久）。
       // 用 initCfg.savedAt（首屏捕获、尚未被自动保存 effect 覆盖）比较，谁新用谁。
@@ -722,6 +980,8 @@ window.__ModuleLoader__.load({
               prevPreviewIdRef.current = restoredPreviewHost;
               setDuration(typeof cfg.duration === 'number' ? cfg.duration : 3);
               setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
+              setMasterVolume(typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100);
+              setMasterMute(!!cfg.masterMute);
               setSlideEnabled(!!cfg.slideEnabled);
               setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
               if (Array.isArray(cfg.playlist)) {
@@ -741,6 +1001,7 @@ window.__ModuleLoader__.load({
             const finalCfg = hostNewer ? cfg : serializeConfig({
               sources, program, preview, duration, transition,
               slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
+              masterVolume, masterMute,
             });
             fetch(OUTPUT_ORIGIN + '/config', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -779,8 +1040,10 @@ window.__ModuleLoader__.load({
         ? (sources.find((s) => s.id === lastNonTitleProgramRef.current) || null)
         : programSource;
       const anySolo = sources.some((s) => s.solo);
-      const pgmMuted = !baseProgramSource || baseProgramSource.muted || (anySolo && !baseProgramSource.solo);
-      const pgmVolume = pgmMuted ? 0 : (baseProgramSource ? baseProgramSource.volume : 0);
+      // 面板发声同样经过 Master 总线（与输出页音量一致），静音/ Solo / Master 任一生效即静音。
+      const pgmBaseMuted = !baseProgramSource || baseProgramSource.muted || (anySolo && !baseProgramSource.solo) || masterMute;
+      const pgmVolume = pgmBaseMuted ? 0 : Math.round((baseProgramSource ? baseProgramSource.volume : 0) * masterVolume / 100);
+      const pgmMuted = pgmVolume <= 0;
       // 记录最近一个非字幕的节目源：字幕源切到节目时底层画面保持它继续播放。
       useEffect(() => {
         const src = sourcesRef.current.find((s) => s.id === program);
@@ -828,7 +1091,12 @@ window.__ModuleLoader__.load({
           ? (sourcesRef.current.find((s) => s.id === lastNonTitleProgramRef.current) || null)
           : src;
         const anySoloNow = sourcesRef.current.some((s) => s.solo);
-        const muted = !base || base.muted || (anySoloNow && !base.solo);
+        // AFV：开启后仅当该源处于节目或任一叠加通道上屏时才出声；未开启则常开。
+        const afvOn = !base || !base.afv || (base.id === programRef.current)
+          || (ovChannelsRef.current || []).some((ch) => ch.on && ch.sourceId === base.id);
+        const audibleNow = !!base && afvOn && !base.muted && (!anySoloNow || base.solo) && !masterMute;
+        const outVol = audibleNow ? Math.round((base.volume || 0) * (masterVolume / 100)) : 0;
+        const muted = outVol <= 0;
         return {
           base,
           id: base ? base.id : 0,
@@ -837,7 +1105,7 @@ window.__ModuleLoader__.load({
           overlayEnabled: isTitle,
           overlayTitle: isTitle ? (src.titleText || '') : '',
           overlaySubtitle: isTitle ? (src.subtitleText || '') : '',
-          volume: muted ? 0 : (base ? base.volume : 0),
+          volume: outVol,
           muted,
           mediaKind: base ? base.mediaKind || '' : '',
           mediaUrl: base ? base.mediaUrl || '' : '',
@@ -970,7 +1238,7 @@ window.__ModuleLoader__.load({
         baseProgramSource && baseProgramSource.transformY, baseProgramSource && baseProgramSource.transformOpacity,
         baseProgramSource && baseProgramSource.transformCropL, baseProgramSource && baseProgramSource.transformCropR,
         baseProgramSource && baseProgramSource.transformCropT, baseProgramSource && baseProgramSource.transformCropB,
-        anySolo,
+        anySolo, masterVolume, masterMute,
         sources, ovChannels, // 叠加通道的上屏/下屏/源/动画变化需要重推
       ]);
       useEffect(() => { syncOutput(); }, [syncOutput]);
@@ -1162,7 +1430,7 @@ window.__ModuleLoader__.load({
           const isTitle = kind === 'TITLE';
           const src = {
             id, name: (isTitle ? t('titleSource') + ' ' : 'INPUT ') + id, kind: isTitle ? 'TITLE' : 'CAM',
-            color: colorAt(list.length), volume: 80, muted: false, solo: false, autoPlay: false, autoReplay: false,
+            color: colorAt(list.length), volume: 80, muted: false, solo: false, afv: false, autoPlay: false, autoReplay: false,
             overlayEnabled: isTitle, overlayZ: isTitle ? 100 : 10,
             transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, ovAnim: 'fade',
             transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0,
@@ -1341,7 +1609,7 @@ window.__ModuleLoader__.load({
           if (!name) name = t('input') + ' ' + id;
           const src = {
             id, name, kind: kind === 'image' ? 'IMAGE' : 'VIDEO',
-            color: colorAt(Math.max(0, id - 5)), volume: 80, muted: false, solo: false,
+            color: colorAt(Math.max(0, id - 5)), volume: 80, muted: false, solo: false, afv: false,
             autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10,
             transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, ovAnim: 'fade',
             transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0,
@@ -1636,6 +1904,7 @@ window.__ModuleLoader__.load({
         setTransitioning(false);
         transitioningRef.current = false;
         setProgram(1); setPreview(2); setDuration(3); setTransition('fade'); setTransitionId(0);
+        setMasterVolume(100); setMasterMute(false);
         setEditingId(null); setSettingsId(null);
         setSlideEnabled(false); setSlideInterval(5);
         stopPlaylist();
@@ -1649,6 +1918,7 @@ window.__ModuleLoader__.load({
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
           slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
+          masterVolume, masterMute,
         });
         try {
           const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
@@ -1679,6 +1949,8 @@ window.__ModuleLoader__.load({
             setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
             setSlideEnabled(!!cfg.slideEnabled);
             setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
+            setMasterVolume(typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100);
+            setMasterMute(!!cfg.masterMute);
             stopPlaylist();
             setPlaylist(Array.isArray(cfg.playlist) ? cfg.playlist.map((x) => Object.assign({}, x)) : []);
             setPlaylistLoop(!!cfg.playlistLoop);
@@ -1701,6 +1973,7 @@ window.__ModuleLoader__.load({
                 duration: cfg.duration, transition: cfg.transition,
                 slideEnabled: cfg.slideEnabled, slideInterval: cfg.slideInterval, nextSourceId, ovChannels: migratedImport.channels,
                 playlist: cfg.playlist || [], playlistLoop: !!cfg.playlistLoop,
+                masterVolume: (typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100), masterMute: !!cfg.masterMute,
               })));
             } catch (e) { /* storage unavailable */ }
             const nonTitle = cfg.sources.find((x) => x.id === cfg.program && x.kind !== 'TITLE')
@@ -1736,7 +2009,8 @@ window.__ModuleLoader__.load({
           onClick: () => { if (!isProgram) setPreview(source.id); },
         },
           h(Thumb, { source, badge: source.kind === 'TITLE' ? t('titleSource') : source.kind === 'IMAGE' ? t('kindImage') : source.kind === 'VIDEO' ? t('kindVideo') : source.kind, playing: source.mediaPlaying, mediaTime: source.mediaTime, loop: source.mediaLoop,
-            onDuration: source.mediaKind === 'video' ? (d) => { durationMapRef.current[source.id] = d; } : undefined }),
+            onDuration: source.mediaKind === 'video' ? (d) => { durationMapRef.current[source.id] = d; } : undefined,
+            onVideo: (node, id) => registerVideo(node, id, 'card') }),
           h('div', { className: 'vd-src-name' },
             editingId === source.id
               ? h('input', {
@@ -1797,24 +2071,7 @@ window.__ModuleLoader__.load({
           source.kind === 'TITLE' ? h('div', { className: 'vd-title-fields', onClick: (e) => e.stopPropagation() },
             h('input', { value: source.titleText || '', placeholder: t('overlayTitle'), 'aria-label': t('overlayTitle'), maxLength: 60, onChange: (e) => patchSource(source.id, { titleText: e.target.value }) }),
             h('input', { value: source.subtitleText || '', placeholder: t('overlaySubtitle'), 'aria-label': t('overlaySubtitle'), maxLength: 120, onChange: (e) => patchSource(source.id, { subtitleText: e.target.value }) }),
-          ) : h('div', { className: 'vd-mixer', onClick: (e) => e.stopPropagation() },
-            h('button', {
-              type: 'button', className: 'vd-mini' + (source.muted ? ' is-active' : ''),
-              title: t('mute'), 'aria-label': t('mute') + ' ' + source.name,
-              onClick: () => patchSource(source.id, { muted: !source.muted }),
-            }, 'M'),
-            h('input', {
-              className: 'vd-fader', type: 'range', min: 0, max: 100, value: source.volume,
-              'aria-label': t('volume') + ' ' + source.name,
-              onChange: (e) => patchSource(source.id, { volume: Number(e.target.value) }),
-            }),
-            h('span', { className: 'vd-vol-num' }, source.volume),
-            h('button', {
-              type: 'button', className: 'vd-mini' + (source.solo ? ' is-solo' : ''),
-              title: t('solo'), 'aria-label': t('solo') + ' ' + source.name,
-              onClick: () => patchSource(source.id, { solo: !source.solo }),
-            }, 'S'),
-          ),
+          ) : null,
           source.kind !== 'TITLE' ? h('div', { className: 'vd-media-bar', onClick: (e) => e.stopPropagation() },
             h('button', {
               type: 'button', className: 'vd-mini', title: t('uploadMedia'), 'aria-label': t('uploadMedia') + ' ' + source.name,
@@ -1853,6 +2110,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'vd-top' },
           h('div', { className: 'vd-title' }, t('label'), h('small', null, t('title'))),
           h('div', { className: 'vd-spacer' }),
+          h('button', { type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' }, onClick: muteAllSources, title: t('muteAll') }, t('muteAll')),
+          h('button', { type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' }, onClick: clearAllSolo, title: t('clearSolo') }, t('clearSolo')),
           h('button', { type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' }, onClick: () => setHelpOpen(true), title: t('help'), 'aria-label': t('help'), 'aria-haspopup': 'dialog', 'aria-expanded': helpOpen }, '❓'),
           h('button', { type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' }, onClick: reset }, t('reset')),
           h('button', {
@@ -1865,7 +2124,7 @@ window.__ModuleLoader__.load({
           }, t('importConfig')),
           h('button', {
             type: 'button',
-            className: 'vd-btn' + (outputOpen ? ' is-on' : ''),
+            className: 'vd-btn vd-btn-output' + (outputOpen ? ' is-on' : ''),
             style: { width: 'auto', padding: '0 10px' },
             onClick: outputOpen ? closeOutput : openOutput,
             disabled: outputOpening,
@@ -1882,6 +2141,7 @@ window.__ModuleLoader__.load({
                 loop: previewSource && previewSource.mediaLoop,
                 onDuration: previewSource && previewSource.mediaKind === 'video' ? (d) => { setPvDuration(d || 0); durationMapRef.current[previewSource.id] = d; } : undefined,
                 onEnded: previewSource && previewSource.mediaKind === 'video' ? () => endMedia(previewSource.id) : undefined,
+                onVideo: (node, id) => registerVideo(node, id, 'pvw'),
               }),
               h(SourceFoot, { source: previewSource || { id: 0 }, tally: 'PVW' }),
               // 预览播放控制栏：只控制预览源本地预看，不影响输出页（输出页只跟节目走）。
@@ -1961,18 +2221,9 @@ window.__ModuleLoader__.load({
                 volume: pgmVolume / 100,
                 onDuration: baseProgramSource && baseProgramSource.mediaKind === 'video' ? (d) => { setPgmDuration(d || 0); durationMapRef.current[baseProgramSource.id] = d; } : undefined,
                 onEnded: baseProgramSource && baseProgramSource.mediaKind === 'video' ? () => endMedia(baseProgramSource.id) : undefined,
+                onVideo: (node, id) => registerVideo(node, id, 'pgm'),
               }),
               h(SourceFoot, { source: baseProgramSource || { id: 0 }, tally: programIsTitle ? t('titleSource') + ' · PGM' : 'PGM' }),
-              h('div', { className: 'vd-mixer' },
-                h('span', { className: 'vd-ctl-label' }, t('masterVolume')),
-                h('input', {
-                  className: 'vd-fader', type: 'range', min: 0, max: 100,
-                  value: baseProgramSource ? baseProgramSource.volume : 0,
-                  'aria-label': t('masterVolume'),
-                  onChange: (e) => { if (baseProgramSource) patchSource(baseProgramSource.id, { volume: Number(e.target.value) }); },
-                }),
-                h('span', { className: 'vd-vol-num' }, pgmMuted ? t('mute') : pgmVolume),
-              ),
               // 节目播放控制栏：直接控制当前节目视频的播放/暂停/停止/循环/进度/导入。
               h('div', { className: 'vd-transport' },
                 h('span', { className: 'vd-transport-label' }, t('programTransport')),
@@ -2038,9 +2289,60 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'vd-hint', style: { margin: '2px 2px 8px' } }, t('titleHint') + ' ' + t('dropHint')),
-          sources.length
-            ? h('div', { className: 'vd-grid' }, sources.map(renderSourceCard))
-            : h('div', { className: 'vd-empty' }, t('noInputs')),
+          h('div', { className: 'vd-mix-layout' },
+            sources.length
+              ? h('div', { className: 'vd-grid' }, sources.map(renderSourceCard))
+              : h('div', { className: 'vd-empty' }, t('noInputs')),
+            h('div', { className: 'vd-mix-panel' },
+              h('div', { className: 'vd-mix-panel-head' }, t('mixer')),
+              sources.filter((s) => s.kind !== 'TITLE').map((s) => h('div', { className: 'vd-mix-row', key: s.id },
+                h('span', { className: 'vd-mix-name', title: s.name }, s.name),
+                h('div', { className: 'vd-mixer' },
+                  h('button', {
+                    type: 'button', className: 'vd-mini' + (s.muted ? ' is-active' : ''),
+                    title: t('mute'), 'aria-label': t('mute') + ' ' + s.name,
+                    onClick: () => patchSource(s.id, { muted: !s.muted }),
+                  }, 'M'),
+                  h('button', {
+                    type: 'button', className: 'vd-mini' + (s.afv ? ' is-afv' : ''),
+                    title: t('afv'), 'aria-label': t('afv') + ' ' + s.name,
+                    'aria-pressed': !!s.afv,
+                    onClick: () => patchSource(s.id, { afv: !s.afv }),
+                  }, 'A'),
+                  h('span', { className: 'vd-vu', 'data-src': s.id + ':card', title: t('vu') }, h('i', null), h('b', { className: 'vd-vu-peak' }), h('em', { className: 'vd-vu-clip' })),
+                  h('input', {
+                    className: 'vd-fader', type: 'range', min: 0, max: 100, value: s.volume,
+                    'aria-label': t('volume') + ' ' + s.name,
+                    onChange: (e) => patchSource(s.id, { volume: Number(e.target.value) }),
+                  }),
+                  h('span', { className: 'vd-vol-num dB', title: t('db') }, formatDb(s.volume)),
+                  h('button', {
+                    type: 'button', className: 'vd-mini' + (s.solo ? ' is-solo' : ''),
+                    title: t('solo'), 'aria-label': t('solo') + ' ' + s.name,
+                    onClick: () => patchSource(s.id, { solo: !s.solo }),
+                  }, 'S'),
+                ),
+              )),
+              h('div', { className: 'vd-mix-row is-master' },
+                h('span', { className: 'vd-mix-name', title: t('masterVolume') }, t('masterVolume')),
+                h('div', { className: 'vd-mixer' },
+                  h('button', {
+                    type: 'button', className: 'vd-mini' + (masterMute ? ' is-muteall' : ''),
+                    title: t('masterMute'), 'aria-label': t('masterMute'),
+                    'aria-pressed': masterMute,
+                    onClick: () => setMasterMute(!masterMute),
+                  }, 'M'),
+                  h('span', { className: 'vd-vu master', 'data-src': 'master', title: t('vu') }, h('i', null), h('b', { className: 'vd-vu-peak' }), h('em', { className: 'vd-vu-clip' })),
+                  h('input', {
+                    className: 'vd-fader', type: 'range', min: 0, max: 100, value: masterVolume,
+                    'aria-label': t('masterVolume'),
+                    onChange: (e) => setMasterVolume(Number(e.target.value)),
+                  }),
+                  h('span', { className: 'vd-vol-num dB', title: t('db') }, formatDb(masterMute ? 0 : masterVolume)),
+                ),
+              ),
+            ),
+          ),
         ),
         h('section', { className: 'vd-section' },
           h('div', { className: 'vd-grid-label' }, h('span', null, t('slideShow'))),
