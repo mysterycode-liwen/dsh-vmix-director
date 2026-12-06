@@ -18,7 +18,7 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, statSync, createReadStream, createWriteStream } from 'node:fs';
 import { join, extname, basename } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir, platform } from 'node:os';
 
 const PORT = 18760;
 const HOST = '127.0.0.1';
@@ -48,12 +48,35 @@ function extForMime(mime, fallbackName) {
   return /^\.[a-z0-9]{1,5}$/.test(ext) ? ext : '.bin';
 }
 
-/** Edge 候选路径（按优先级）。 */
-const EDGE_CANDIDATES = [
-  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-  process.env.LOCALAPPDATA ? process.env.LOCALAPPDATA + '\\Microsoft\\Edge\\Application\\msedge.exe' : '',
-].filter(Boolean);
+/**
+ * 输出窗口浏览器候选（按优先级、按平台）。
+ * Windows 用 Edge；macOS/Linux 依次尝试 Edge / Chrome / Chromium。
+ * 绝对路径用 existsSync 校验，命令名交给 spawn 从 PATH 解析。
+ */
+const IS_WIN = platform() === 'win32';
+const EDGE_CANDIDATES = (() => {
+  if (IS_WIN) {
+    return [
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+      'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+      process.env.LOCALAPPDATA ? process.env.LOCALAPPDATA + '\\Microsoft\\Edge\\Application\\msedge.exe' : '',
+      process.env['ProgramFiles(x86)'] ? process.env['ProgramFiles(x86)'] + '\\Microsoft\\Edge\\Application\\msedge.exe' : '',
+    ].filter(Boolean);
+  }
+  if (platform() === 'darwin') {
+    return [
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      'microsoft-edge', 'google-chrome', 'chromium',
+    ];
+  }
+  // Linux / 其它：命令名由 PATH 解析（补齐各发行版常见的 *-stable 名称）。
+  return [
+    'microsoft-edge', 'microsoft-edge-stable', 'msedge',
+    'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser',
+  ];
+})();
 
 const OUTPUT_HTML = `<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8">
 <title>vMix Director — Program Output</title><style>
@@ -342,52 +365,107 @@ poll();setInterval(poll,2000);
 </script></body></html>`
 
 /**
- * 查询显示器几何：优先用 PowerShell 的 System.Windows.Forms.Screen，
- * 失败时返回 null，由调用方使用默认坐标。
- * 返回 { displays: [{x,y,w,h,p}], secondary: {x,y,w,h}|null }
+ * 查询显示器几何。Windows 用 PowerShell System.Windows.Forms.Screen；
+ * macOS 用 system_profiler（无精确原点，按并排扩展假设副屏在主屏右侧）；
+ * Linux 用 xrandr --query（解析当前分辨率与原点；Wayland 下不可用则降级）。
+ * 返回 { displays: [{x,y,w,h,p}], secondary: {x,y,w,h}|null }，失败返回 null。
  */
 function queryDisplays() {
   try {
-    const ps = [
-      'Add-Type -AssemblyName System.Windows.Forms;',
-      '$s=[System.Windows.Forms.Screen]::AllScreens;',
-      '$out=@(); foreach($x in $s){$b=$x.Bounds; $out += [pscustomobject]@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height;p=[bool]$x.Primary}};',
-      '$out | ConvertTo-Json -Compress',
-    ].join('');
-    const raw = execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 5000 });
-    const displays = JSON.parse(raw.trim());
-    if (!displays || displays.length === 0) return null;
-    const arr = Array.isArray(displays) ? displays : [displays];
-    const secondary = arr.find((d) => !d.p) || null;
-    return { displays: arr, secondary };
+    if (IS_WIN) {
+      const ps = [
+        'Add-Type -AssemblyName System.Windows.Forms;',
+        '$s=[System.Windows.Forms.Screen]::AllScreens;',
+        '$out=@(); foreach($x in $s){$b=$x.Bounds; $out += [pscustomobject]@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height;p=[bool]$x.Primary}};',
+        '$out | ConvertTo-Json -Compress',
+      ].join('');
+      const raw = execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 5000 });
+      const displays = JSON.parse(raw.trim());
+      if (!displays || displays.length === 0) return null;
+      const arr = Array.isArray(displays) ? displays : [displays];
+      const secondary = arr.find((d) => !d.p) || null;
+      return { displays: arr, secondary };
+    }
+    if (platform() === 'darwin') {
+      const raw = execFileSync('system_profiler', ['SPDisplaysDataType', '-json'], { encoding: 'utf8', timeout: 6000 });
+      const data = JSON.parse(raw);
+      const items = (data.SPDisplaysDataType || []).filter((d) => d && d.spdisplays_resolution);
+      const displays = items.map((d) => {
+        const m = String(d.spdisplays_resolution).match(/(\d+)\s*x\s*(\d+)/);
+        return { x: 0, y: 0, w: m ? +m[1] : 1920, h: m ? +m[2] : 1080, p: false };
+      });
+      if (!displays.length) return null;
+      displays[0].p = true; displays[0].x = 0; displays[0].y = 0;
+      let cx = displays[0].w;
+      for (let i = 1; i < displays.length; i++) { displays[i].x = cx; displays[i].y = 0; cx += displays[i].w; }
+      return { displays, secondary: displays[1] || null };
+    }
+    // Linux / 其它：xrandr --query
+    const raw = execFileSync('xrandr', ['--query'], { encoding: 'utf8', timeout: 5000 });
+    const displays = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const m = line.match(/^(\S+)\s+connected\s+(primary\s+)?(\d+)x(\d+)\+(\d+)\+(\d+)/);
+      if (!m) continue;
+      displays.push({ x: +m[5], y: +m[6], w: +m[3], h: +m[4], p: !!m[2] });
+    }
+    if (!displays.length) return null;
+    if (!displays.some((d) => d.p)) displays[0].p = true;
+    return { displays, secondary: displays.find((d) => !d.p) || null };
   } catch (_) {
     return null;
   }
 }
 
-/** 找 Edge 可执行文件。 */
+/** 找输出窗口浏览器：绝对路径存在性校验，命令名用 where/which 解析。 */
 function findEdge() {
-  return EDGE_CANDIDATES.find((p) => existsSync(p)) || null;
+  const isAbs = (p) => p.startsWith('/') || /^[A-Za-z]:[\\\/]/.test(p) || p.includes('\\');
+  const abs = EDGE_CANDIDATES.find((p) => isAbs(p) && existsSync(p));
+  if (abs) return abs;
+  for (const cmd of EDGE_CANDIDATES) {
+    if (isAbs(cmd)) continue;
+    try {
+      const which = IS_WIN ? 'where' : 'which';
+      const out = execFileSync(which, [cmd], { encoding: 'utf8', timeout: 3000 })
+        .trim().split(/\r?\n/)[0];
+      if (out && existsSync(out.trim())) return out.trim();
+    } catch (_) { /* 继续尝试下一个候选 */ }
+  }
+  return null;
 }
 
 /** 输出窗口专用的 user-data-dir（独立于用户日常 Edge 会话）。 */
 function outputUserDataDir() {
-  return join(process.env.TEMP || tmpdir(), 'vmix-director-output-edge');
+  // Windows 保留原行为（TEMP 优先）；非 Windows 统一用 tmpdir()。
+  return join(IS_WIN ? (process.env.TEMP || tmpdir()) : tmpdir(), 'vmix-director-output-edge');
 }
 
 /**
- * 关闭输出窗口：杀掉所有使用输出专用 user-data-dir 的 Edge 进程。
+ * 关闭输出窗口：杀掉所有使用输出专用 user-data-dir 的浏览器进程。
  */
 function closeOutputWindow() {
+  const dir = outputUserDataDir();
   try {
-    const ps = [
-      "$p='" + outputUserDataDir().replace(/'/g, "''") + "';",
-      "Get-CimInstance Win32_Process -Filter \"name='msedge.exe'\" |",
-      "  Where-Object { $_.CommandLine -like ('*' + $p + '*') } |",
-      "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };",
-      "'ok'",
-    ].join('');
-    execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 8000 });
+    if (IS_WIN) {
+      const ps = [
+        "$p='" + dir.replace(/'/g, "''") + "';",
+        "Get-CimInstance Win32_Process -Filter \"name='msedge.exe'\" |",
+        "  Where-Object { $_.CommandLine -like ('*' + $p + '*') } |",
+        "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };",
+        "'ok'",
+      ].join('');
+      execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 8000 });
+      return { ok: true };
+    }
+    // macOS / Linux：按 user-data-dir 匹配并结束输出窗口浏览器进程。
+    // pkill -f 的 pattern 是 POSIX ERE，路径里的 . + [ ] ( ) 等是元字符，必须转义成字面量，
+    // 否则会漏杀目标进程或误杀无关进程；无匹配进程时 pkill 退出码为 1，属正常空操作。
+    const pattern = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    try {
+      execFileSync('pkill', ['-f', pattern], { encoding: 'utf8', timeout: 8000 });
+    } catch (e) {
+      if (e && e.status === 1) return { ok: true }; // 没有旧窗口进程可关，视为成功
+      throw e;
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
