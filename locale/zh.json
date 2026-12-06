@@ -49,7 +49,7 @@
   "volume": "音量",
   "mute": "静音",
   "solo": "独奏",
-  "masterVolume": "节目音量",
+  "masterVolume": "主音量",
   "overlayTitle": "标题文字",
   "overlaySubtitle": "副标题文字",
   "shortcuts": "快捷键",
@@ -158,5 +158,11 @@
   "playlistDup": "该源已在列表中",
   "playlistAdded": "已加入列表",
   "playlistAddedAll": "已加入 {n} 个源",
-  "playlistDropHint": "把源卡片拖到这里即可加入，或点源卡片上的「▤ 加入列表」"
+  "playlistDropHint": "把源卡片拖到这里即可加入，或点源卡片上的「▤ 加入列表」",
+  "masterMute": "主静音",
+  "afv": "音频跟随视频",
+  "vu": "电平",
+  "db": "分贝",
+  "muteAll": "全部静音",
+  "clearSolo": "清除 Solo"
 }
