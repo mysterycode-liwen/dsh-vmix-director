@@ -23,8 +23,8 @@
 在 DSH 中通过插件管理器安装本 Bundle：
 
 ```bash
-# 从 npm 安装（推荐；1.0.0 存在启动问题，混音台布局修复与 VU 电平修复需 1.1.0 及以上版本）
-plugin_manager install_bundle dsh-vmix-director@1.1.0
+# 从 npm 安装（推荐；1.0.0 存在启动问题，混音台换行与 VU 电平修复需 1.1.1 及以上版本）
+plugin_manager install_bundle dsh-vmix-director@1.1.1
 
 # 以源码目录方式安装（开发 / 本地）
 plugin_manager install_bundle <本目录路径>
