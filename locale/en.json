@@ -49,7 +49,7 @@
   "volume": "Volume",
   "mute": "Mute",
   "solo": "Solo",
-  "masterVolume": "Program volume",
+  "masterVolume": "Master volume",
   "overlayTitle": "Title text",
   "overlaySubtitle": "Subtitle text",
   "shortcuts": "Shortcuts",
@@ -158,5 +158,11 @@
   "playlistDup": "Source already in list",
   "playlistAdded": "Added to list",
   "playlistAddedAll": "Added {n} sources",
-  "playlistDropHint": "Drag source cards here, or click Add to list (▤) on a source card"
+  "playlistDropHint": "Drag source cards here, or click Add to list (▤) on a source card",
+  "masterMute": "Master mute",
+  "afv": "Audio follow video",
+  "vu": "Level",
+  "db": "dB",
+  "muteAll": "Mute all",
+  "clearSolo": "Clear solo"
 }
