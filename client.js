@@ -373,14 +373,17 @@ window.__ModuleLoader__.load({
 @keyframes vd-clip-blink{0%,100%{opacity:1}50%{opacity:.3}}
 .vd-vu.master{width:15px;min-width:15px;height:34px}
 .vd-vol-num.dB{min-width:44px}
-.vd-mix-layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+.vd-mix-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px);gap:10px;align-items:start}
 .vd-mix-panel{min-width:0;display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--vd-line);border-radius:10px;background:var(--vd-bg)}
 .vd-mix-panel-head{padding:2px 2px 6px;border-bottom:1px solid var(--vd-line2);font-size:10.5px;font-weight:700;letter-spacing:1px;color:var(--vd-fg3)}
 .vd-mix-row{display:flex;align-items:center;gap:6px;min-width:0}
 .vd-mix-row.is-master{margin-top:4px;padding-top:8px;border-top:1px solid var(--vd-line2)}
 .vd-mix-name{width:52px;min-width:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--vd-fg2)}
 .vd-mix-row .vd-mixer{flex:1;margin-top:0}
-@container vdroot (max-width:640px){.vd-mix-layout{grid-template-columns:1fr}}
+@container vdroot (max-width:780px){.vd-mix-layout{grid-template-columns:1fr}}
+.vd-mix-panel{overflow-x:auto}
+.vd-mix-row .vd-mixer{gap:5px}
+.vd-mix-row .vd-vol-num.dB{min-width:40px}
 .vd-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .vd-add{border-color:var(--vd-ok);color:var(--vd-ok)}
 .vd-add:hover:not(:disabled){background:rgba(34,160,107,.13);border-color:var(--vd-ok)}
@@ -590,8 +593,14 @@ window.__ModuleLoader__.load({
                 if (!node) return;
                 try {
                   // 主动同步静音/音量（React 对 volume 这类 DOM property 更新不可靠），须在 play 前设好。
-                  node.muted = muted !== false;
-                  if (typeof volume === 'number' && volume >= 0 && volume <= 1) node.volume = volume;
+                  if (node.__vdAudioConnected && node.__vdAudioUnlocked) {
+                    // 已接入 Web Audio 且音频已解锁：元素保持非静音，由 gain 节点控制音量，VU 才有信号。
+                    node.muted = false;
+                    node.volume = 1;
+                  } else {
+                    node.muted = muted !== false;
+                    if (typeof volume === 'number' && volume >= 0 && volume <= 1) node.volume = volume;
+                  }
                   if (typeof mediaTime === 'number' && Math.abs(node.currentTime - mediaTime) > 0.6) node.currentTime = mediaTime;
                   if (playing) { const p = node.play(); if (p && p.catch) p.catch(() => {}); }
                   else node.pause();
@@ -772,6 +781,7 @@ window.__ModuleLoader__.load({
         // 同一个 <video> 元素只能 createMediaElementSource 一次（第二次必抛 InvalidStateError）。
         const detach = (n) => {
           try { n.src.disconnect(); n.meter.disconnect(); n.out.disconnect(); n.an.disconnect(); n.sink.disconnect(); } catch (_) {}
+          try { if (n.el) n.el.__vdAudioConnected = false; } catch (_) {}
         };
         if (!el) {
           // React 的 inline ref 每次渲染都会先用 null 调用旧 ref 再用节点调用新 ref。
@@ -811,6 +821,13 @@ window.__ModuleLoader__.load({
           cached.src.connect(out); out.connect(aa.master);
           a.nodes.set(key, { el: el, id: id, role: role, src: cached.src, meter: meter, an: an, out: out, sink: sink,
             data: new Float32Array(an.fftSize) });
+          // 音频已接入 Web Audio 图。analyser 要取到真实信号，元素必须取消静音并把音量归一；
+          // 但首次交互前若强行 unmute，Chromium 自动播放策略会暂停视频，因此仅解锁后执行。
+          try {
+            el.__vdAudioConnected = true;
+            el.__vdAudioUnlocked = !!audioUnlockedRef.current;
+            if (el.__vdAudioUnlocked) { el.muted = false; el.volume = 1; }
+          } catch (_) {}
           syncGains();
         } catch (_) {}
       }
@@ -849,7 +866,17 @@ window.__ModuleLoader__.load({
       // 首次用户交互解锁面板音频：在此之前 PGM 静音播放（规避 Chromium 有声自动播放拦截）。
       useEffect(() => {
         if (audioUnlocked) return undefined;
-        const unlock = () => setAudioUnlocked(true);
+        const unlock = () => {
+          setAudioUnlocked(true);
+          // 用户手势上下文内取消所有已接入 Web Audio 元素的静音并恢复播放：
+          // 既让 VU 电平开始跳动，也不会触发 Chromium 自动播放拦截。
+          const a = audioRef.current;
+          if (a.ctx && a.ctx.state === 'suspended') a.ctx.resume().catch(() => {});
+          a.nodes.forEach((n) => {
+            n.el.__vdAudioUnlocked = true;
+            try { n.el.muted = false; n.el.volume = 1; const pr = n.el.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+          });
+        };
         const opts = { capture: true, once: true };
         window.addEventListener('pointerdown', unlock, opts);
         window.addEventListener('keydown', unlock, opts);
