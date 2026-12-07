@@ -10,11 +10,11 @@ window.__ModuleLoader__.load({
 
     const zh = {
       label: '导播台', title: '模拟切换台',
-      program: '节目', preview: '预览', cut: '切换', auto: '自动',
+      program: '节目', preview: '预览', cut: '切换', auto: '过渡',
       duration: '转场时长',
       input: '输入', playing: '播放中', stopped: '已停止', durationUnit: '秒',
       noInputs: 'No inputs configured.',
-      hint: '点击输入源切换预览，用「切换/自动」把预览送上节目。', reset: '重置',
+      hint: '点击输入源切换预览，用「切换/过渡」把预览送上节目。', reset: '重置',
       output: '输出到扩展屏', closeOutput: '关闭输出', fullscreen: '全屏输出',
       outputOn: '已输出', outputOff: '输出关闭',
       outputHint: '点击「输出到扩展屏」，Host 会用 Edge 应用模式把独立节目窗口自动放到扩展屏；点击窗口右下角「全屏」即可作为导播监视器。',
@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
       // 字幕源文字
       overlayTitle: '标题文字', overlaySubtitle: '副标题文字',
       // 新增：快捷键
-      shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=自动转场 · 1-9=选预览',
+      shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=过渡 · 1-9=选预览',
       // 新增：媒体（图片/视频）
       media: '媒体', addMedia: '添加图片/视频', uploadMedia: '导入文件',
       uploadFail: '导入失败，请重试。', unsupportedFormat: '不支持该文件格式，请导入图片或常见视频文件。', noMedia: '该输入源暂无媒体。',
@@ -1246,10 +1246,10 @@ window.__ModuleLoader__.load({
 
       // 把当前完整导播状态推送到输出页（输出页每 500ms 轮询 /state）。
       const syncOutput = useCallback(() => {
-        // 关键：不再用 openedRef 当推送守卫。输出窗口是独立 kiosk 进程，面板刷新/重载后
-        // openedRef 会归零，但窗口仍开着；若用它守卫会导致所有状态（节目/裁剪/叠加）
-        // 永久停止推送。推送到 Host /state 本身无害——窗口开着就会通过轮询/SSE 读到最新。
-        if (transitioningRef.current) return;
+        // 关键：不再用 openedRef / transitioningRef 当推送守卫。输出窗口是独立 kiosk 进程，
+        // 面板刷新/重载后 openedRef 会归零，但窗口仍开着；转场期间也必须持续推送媒体/音量，
+        // 否则转场 1-3 秒内节目进度/音量变化被冻结，输出与节目失步。
+        // 推送到 Host /state 本身无害——窗口开着就会通过轮询/SSE 读到最新。
         const out = effectiveOutput(programSource);
         postStateHTTP({
           id: out.id, name: out.name, color: out.color,
@@ -1379,25 +1379,47 @@ window.__ModuleLoader__.load({
         if (transitioningRef.current) return;
         const p = programRef.current, v = previewRef.current;
         if (p === v) return;
-        setProgram(v);
-        setPreview(p);
+        // 手动硬切抢占列表播放，避免列表下一条定时器随后覆盖节目。
+        if (playlistActiveRef.current) stopPlaylist();
+        // 立即同步 ref：输出页收到 changed=true 且 tid 不变 → 走硬切分支并取消进行中的动画。
+        setProgram(v); programRef.current = v;
+        setPreview(p); previewRef.current = p;
       }
 
       function performAuto() {
         if (transitioningRef.current) return;
         const p = programRef.current, v = previewRef.current;
         if (p === v) return;
+        // 手动转场抢占列表播放，避免列表下一条定时器在转场途中覆盖节目。
+        if (playlistActiveRef.current) stopPlaylist();
         const nextId = transitionIdRef.current + 1;
-        const target = sourcesRef.current.find((s) => s.id === v) || null;
+        let target = sourcesRef.current.find((s) => s.id === v) || null;
+        // P1：目标源从预览切成节目后，autoReplay/autoPlay 的补丁由 [program] effect 应用，
+        // 但 effect 在 render 之后才跑——启动 POST 会带上预览期被停播的旧 mediaPlaying/mediaTime
+        // （例如停在 95s 的帧），输出页切入层先显示旧帧，下一 POST 才跳回 0 并播放，表现为失步。
+        // 这里按同一规则同步应用补丁并写回 ref，确保启动 POST 与后续 syncOutput 都拿到真值。
+        // effect 之后会再打一次同样的补丁，幂等无害。
+        if (target && target.mediaKind === 'video' && target.mediaUrl) {
+          const mp = {};
+          if (target.autoReplay) { mp.mediaTime = 0; mp.mediaPlaying = true; }
+          else if (target.autoPlay) { mp.mediaPlaying = true; }
+          if (Object.keys(mp).length) {
+            const nextTarget = Object.assign({}, target, mp);
+            sourcesRef.current = sourcesRef.current.map((s) => (s.id === target.id ? nextTarget : s));
+            patchSource(target.id, mp);
+            target = nextTarget;
+          }
+        }
+        // 立即把节目/预览 ref 切到目标：转场期间 program 已是 v，syncOutput 持续推 v 的
+        // 真实媒体/音量，输出页切入层与节目监视器严格同步；转场结束只清动画状态。
+        setProgram(v); programRef.current = v;
+        setPreview(p); previewRef.current = p;
         setTransitioning(true);
         transitioningRef.current = true;
         setTransitionId(nextId);
         transitionIdRef.current = nextId;
-        // 转场一开始就通知输出页：目标节目已画到切入层并播放动画，与面板进度条同步。
-        // 关键：不能用 openedRef 守卫。输出窗口是独立 kiosk 进程，面板刷新/DSH 重启后 openedRef
-        // 归零但窗口仍开着；若用它守卫，这一条「转场启动」信号会被跳过，表现为 AUTO 切换
-        // 没按选的转场动画播放（动画延迟到切换结束才可能触发，甚至因 id/tid 已相同而不播）。
-        // 推到 Host /state 本身无害，窗口开着就会通过 SSE/轮询读到并立即播动画。
+        // 转场一开始就通知输出页：目标节目已画到切入层并播放动画。
+        // 不能用 openedRef 守卫：输出窗口是独立 kiosk 进程，面板刷新后 openedRef 归零但窗口仍在。
         if (target) {
           const out = effectiveOutput(target);
           postStateHTTP({
@@ -1407,17 +1429,15 @@ window.__ModuleLoader__.load({
             overlays: buildChannelOverlays(),
             volume: out.volume, muted: out.muted,
             mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
-            // 按底层源的单独设置预判：切入即播 / 从头重播，不必等转场动画结束。
-            mediaTime: out.base && out.base.autoReplay ? 0 : (out.mediaTime || 0),
-            mediaPlaying: !!(out.base && (out.base.mediaPlaying || out.base.autoPlay || out.base.autoReplay)),
+            mediaTime: out.mediaTime || 0,
+            mediaPlaying: !!out.mediaPlaying,
             mediaLoop: out.mediaLoop,
             transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
             transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
           });
         }
         timerRef.current = setTimeout(() => {
-          setProgram(v);
-          setPreview(p);
+          // 节目/预览已在启动时切换；这里只收尾动画状态。
           setTransitioning(false);
           transitioningRef.current = false;
           timerRef.current = null;
@@ -1756,8 +1776,10 @@ window.__ModuleLoader__.load({
       function showAsProgram(id) {
         const cur = programRef.current;
         if (id === cur) return;
-        setProgram(id);
-        setPreview(cur);
+        // 立即同步 ref，消除 React 批处理窗口：同 tick 内后续读取 programRef/previewRef
+        // 能拿到最新值，避免列表播放/转场预判基于旧节目。
+        setProgram(id); programRef.current = id;
+        setPreview(cur); previewRef.current = cur;
       }
 
       // 图片轮播：定时把节目切到下一张图片源。
@@ -1844,29 +1866,38 @@ window.__ModuleLoader__.load({
       function playlistSwitchTo(src, entry, dur) {
         const cur = programRef.current;
         const useTransition = entry.transition ? entry.transition : playlistTransRef.current;
-        if (cur !== src.id && useTransition && dur > 0) {
+        const doTransition = cur !== src.id && useTransition && dur > 0;
+        if (doTransition) {
           const nextId = transitionIdRef.current + 1;
           setTransitionId(nextId);
           transitionIdRef.current = nextId;
-          const out = effectiveOutput(src);
-          postStateHTTP({
-            id: out.id, name: out.name, color: out.color,
-            transition: useTransition, transitionId: nextId, transitionDur: dur * 1000,
-            overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
-            overlays: buildChannelOverlays(),
-            volume: out.volume, muted: out.muted,
-            mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
-            mediaTime: out.base && out.base.autoReplay ? 0 : (out.mediaTime || 0),
-            mediaPlaying: !!(out.base && (out.base.mediaPlaying || out.base.autoPlay || out.base.autoReplay)),
-            mediaLoop: out.mediaLoop,
-            transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
-            transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
-          });
         }
         if (cur !== src.id) showAsProgram(src.id);
+        // 推完整当前状态到输出页：src 已是同步写回 sourcesRef 的最新对象，媒体真值正确。
+        // 无论是否转场都推一次：转场由「id 变化 + tid 变化」触发动画；非转场（含列表第一条
+        // 恰为当前节目、cur===src.id）则直接纠正/更新输出页的媒体与音量。
+        const out = effectiveOutput(src);
+        postStateHTTP({
+          id: out.id, name: out.name, color: out.color,
+          fs: t('fullscreen'), tag: t('outputTag'),
+          transition: doTransition ? useTransition : transition,
+          transitionId: transitionIdRef.current, transitionDur: (doTransition ? dur : duration) * 1000,
+          overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
+          overlays: buildChannelOverlays(),
+          volume: out.volume, muted: out.muted,
+          mediaKind: out.mediaKind, mediaUrl: out.mediaUrl,
+          mediaTime: out.mediaTime || 0,
+          mediaPlaying: !!out.mediaPlaying,
+          mediaLoop: out.mediaLoop,
+          transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
+          transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+        });
       }
 
       function advancePlaylist(currentIndex, reason) {
+        // 只接受当前条目的推进：定时器与 video-end 可能同 tick 触发，旧 index 的调用一律丢弃，
+        // 防止连跳两条；stopPlaylist 后 index=-1，同样被拦住。
+        if (currentIndex !== playlistIndexRef.current) return;
         const list = playlistRef.current;
         clearPlaylistTimer();
         // 切镜时如果外面有未收尾的转场（performAuto 状态机），强制复位，
@@ -1886,16 +1917,20 @@ window.__ModuleLoader__.load({
         const list = playlistRef.current;
         const entry = list[index];
         if (!entry) { stopPlaylist(); return; }
-        const src = sourcesRef.current.find((s) => s.id === entry.sourceId);
-        if (!src) { advancePlaylist(index, 'missing'); return; } // 源被删则跳过
         clearPlaylistTimer();
         setPlaylistActive(true); playlistActiveRef.current = true;
         setPlaylistIndex(index); playlistIndexRef.current = index;
+        const src = sourcesRef.current.find((s) => s.id === entry.sourceId);
+        // 源被删则跳过：index 已就位，advancePlaylist 的 index 校验能放行。
+        if (!src) { advancePlaylist(index, 'missing'); return; }
         const dur = playlistEntryDuration(entry);
-        // 视频条目：从头播放；其它源停掉当前节目视频，避免上一条视频继续走带。
-        patchSource(src.id, Object.assign({ mediaTime: src.mediaKind === 'video' ? 0 : (src.mediaTime || 0) },
-          src.mediaKind === 'video' ? { mediaPlaying: true } : {}));
-        playlistSwitchTo(src, entry, dur);
+        // 视频条目从头播放。构造目标源的最新对象并同步写回 sourcesRef，
+        // 消除 React 批处理窗口——playlistSwitchTo/effectiveOutput 立即读到正确媒体状态。
+        const mediaPatch = src.mediaKind === 'video' ? { mediaTime: 0, mediaPlaying: true } : {};
+        const nextSrc = Object.assign({}, src, mediaPatch);
+        sourcesRef.current = sourcesRef.current.map((s) => (s.id === src.id ? nextSrc : s));
+        if (Object.keys(mediaPatch).length) patchSource(src.id, mediaPatch);
+        playlistSwitchTo(nextSrc, entry, dur);
         playlistTimerRef.current = setTimeout(() => advancePlaylist(index, 'timer'), Math.max(0.2, dur) * 1000);
       }
 
@@ -2321,7 +2356,7 @@ window.__ModuleLoader__.load({
         ),
         h('section', { className: 'vd-section' },
           h('div', { className: 'vd-section-head' },
-            h('div', { className: 'vd-grid-label' }, h('span', null, t('mixer') + ' · ' + t('input'))),
+            h('div', { className: 'vd-grid-label' }, h('span', null, t('input'))),
             h('div', { style: { display: 'flex', gap: 6 } },
               h('button', { type: 'button', className: 'vd-btn vd-add', style: { width: 'auto', minHeight: 28, padding: '0 10px', fontSize: 12 }, onClick: () => addSource('CAM') }, '+ ' + t('addInput')),
               h('button', { type: 'button', className: 'vd-btn vd-add', style: { width: 'auto', minHeight: 28, padding: '0 10px', fontSize: 12 }, onClick: () => addSource('TITLE') }, '+ ' + t('addTitle')),
@@ -2333,7 +2368,7 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'vd-grid' }, sources.map(renderSourceCard))
               : h('div', { className: 'vd-empty' }, t('noInputs')),
             h('div', { className: 'vd-mix-panel' },
-              h('div', { className: 'vd-mix-panel-head' }, t('mixer')),
+              h('div', { className: 'vd-mix-panel-head' }, t('input')),
               sources.filter((s) => s.kind !== 'TITLE').map((s) => h('div', { className: 'vd-mix-row', key: s.id },
                 h('span', { className: 'vd-mix-name', title: s.name }, s.name),
                 h('div', { className: 'vd-mixer' },
