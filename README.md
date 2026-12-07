@@ -24,8 +24,8 @@
 
 ```bash
 # 从 npm 安装（推荐；1.0.0 存在启动问题，扩展屏输出跨 Windows/macOS/Linux 兼容需 1.1.2 及以上，
-# 列表播放切换完全替换/不残留旧画面需 1.1.4 及以上）
-plugin_manager install_bundle dsh-vmix-director@1.1.4
+# 列表播放切换完全替换/不残留旧画面需 1.1.4 及以上，导播台后台保持运行需 1.1.5 及以上）
+plugin_manager install_bundle dsh-vmix-director@1.1.5
 
 # 以源码目录方式安装（开发 / 本地）
 plugin_manager install_bundle <本目录路径>
