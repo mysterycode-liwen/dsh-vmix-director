@@ -8,6 +8,8 @@
  *   - Client 请求 "/open" 时，Host 用 Edge 的 --app 模式 + --window-position 把
  *     输出页作为独立无边框窗口精确放到扩展屏（多显示器环境下自动选非主屏）；
  *   - 输出页支持 CUT/AUTO 转场动画、叠加层（下三分之一）、节目音量指示；
+ *   - 后台运行：面板(React)卸载后 Host 接管视频进度/列表播放/图片轮播，
+ *     持续把节目状态推到输出页；面板重挂时通过 /automation/sync 拉回权威状态。
  *   - 本地图片/视频：本地使用，优先用文件原始磁盘路径——Client 通过 DSH 暴露的
  *     __DSH_HOST_PATHS__.pathFor(file) 拿到原路径，Host 只记映射并从原路径直接读文件
  *     （/media/path/<id>，不复制、不占额外磁盘），输出页与缩略图显示真实画面；
@@ -577,6 +579,233 @@ export function apply(ctx) {
       }
     }
   } catch (_) { /* 无配置或解析失败则保持默认 state */ }
+  // ===== Host 自动化引擎（面板卸载后接管调度，让导播台保持后台运行）=====
+  // 面板在线时以面板为准；面板切换/关闭 4 秒后由 Host(Node) 接管视频进度、
+  // 列表播放、图片轮播、转场收尾，并持续把节目状态推到输出页。面板重新挂载时
+  // 通过 GET /automation/sync 拉回 Host 的权威状态，避免出现"两个时钟打架"。
+  const OFFLINE_MS = 4000;
+  const TICK_MS = 250;
+  const automation = {
+    sources: [],
+    program: 0, preview: 0,
+    masterVolume: 100, masterMute: false,
+    duration: 3, transition: 'fade', transitionId: 0,
+    ovChannels: [],
+    playlist: [], playlistLoop: false,
+    playlistActive: false, playlistIndex: -1, playlistDeadline: 0,
+    slideEnabled: false, slideInterval: 5, slideDeadline: 0,
+    durationMap: {},
+    lastNonTitleProgram: 0,
+    transitioning: false, transitionDeadline: 0,
+    lastTick: 0,
+  };
+  let lastPanelSeen = Date.now();
+  let hostAuthoritative = false;
+  let hostSeq = state.seq;
+
+  // 用磁盘配置填充自动化基线（Host 重启或配置变化后）。
+  function syncFromConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    try {
+      if (Array.isArray(cfg.sources)) automation.sources = cfg.sources.map((s) => Object.assign({}, s));
+      if (typeof cfg.program === 'number') automation.program = cfg.program;
+      if (typeof cfg.preview === 'number') automation.preview = cfg.preview;
+      if (typeof cfg.masterVolume === 'number') automation.masterVolume = cfg.masterVolume;
+      if (typeof cfg.masterMute === 'boolean') automation.masterMute = cfg.masterMute;
+      if (typeof cfg.duration === 'number') automation.duration = cfg.duration;
+      if (typeof cfg.transition === 'string') automation.transition = cfg.transition;
+      if (typeof cfg.transitionId === 'number') automation.transitionId = cfg.transitionId;
+      if (Array.isArray(cfg.ovChannels)) automation.ovChannels = cfg.ovChannels.map((c) => Object.assign({}, c));
+      if (Array.isArray(cfg.playlist)) automation.playlist = cfg.playlist.map((p) => Object.assign({}, p));
+      if (typeof cfg.playlistLoop === 'boolean') automation.playlistLoop = cfg.playlistLoop;
+      if (typeof cfg.slideEnabled === 'boolean') automation.slideEnabled = cfg.slideEnabled;
+      if (typeof cfg.slideInterval === 'number') automation.slideInterval = cfg.slideInterval;
+      if (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') automation.durationMap = Object.assign({}, cfg.mediaDurations);
+      const nt = automation.sources.find((s) => s.id === cfg.program && s.kind !== 'TITLE')
+        || automation.sources.find((s) => s.kind !== 'TITLE');
+      if (nt) automation.lastNonTitleProgram = nt.id;
+    } catch (_) { /* 忽略损坏的配置 */ }
+  }
+
+  // 面板在线时，从 /state 推送里捕获运行时字段（这些不写入磁盘配置）。
+  function capturePanelState(d) {
+    if (!d || typeof d !== 'object') return;
+    if (typeof d.playlistActive === 'boolean') automation.playlistActive = d.playlistActive;
+    if (typeof d.playlistIndex === 'number') automation.playlistIndex = d.playlistIndex;
+    if (typeof d.playlistLoop === 'boolean') automation.playlistLoop = d.playlistLoop;
+    if (typeof d.transitioning === 'boolean') automation.transitioning = d.transitioning;
+    if (typeof d.program === 'number') automation.program = d.program;
+    if (typeof d.preview === 'number') automation.preview = d.preview;
+    if (typeof d.transitionId === 'number') automation.transitionId = d.transitionId;
+    if (typeof d.masterVolume === 'number') automation.masterVolume = d.masterVolume;
+    if (typeof d.masterMute === 'boolean') automation.masterMute = d.masterMute;
+    if (typeof d.duration === 'number') automation.duration = d.duration;
+    if (typeof d.transition === 'string') automation.transition = d.transition;
+    if (d.mediaDurations && typeof d.mediaDurations === 'object') automation.durationMap = Object.assign({}, d.mediaDurations);
+    if (typeof d.lastNonTitleProgram === 'number') automation.lastNonTitleProgram = d.lastNonTitleProgram;
+  }
+
+  function notePanelSeen() {
+    lastPanelSeen = Date.now();
+    if (hostAuthoritative) hostAuthoritative = false; // 面板回来，交还控制权
+  }
+
+  function hostPost(patch) {
+    hostSeq = Math.max(hostSeq, state.seq) + 1;
+    state = Object.assign({}, state, patch, { seq: hostSeq });
+    pushSse();
+  }
+
+  // 复刻 client.js 的 effectiveOutput + buildChannelOverlays，生成输出页所需状态。
+  function buildOutputPatch() {
+    const srcs = automation.sources || [];
+    const byId = {};
+    srcs.forEach((s) => { byId[s.id] = s; });
+    const programSrc = byId[automation.program] || null;
+    const isTitle = !!(programSrc && programSrc.kind === 'TITLE');
+    const base = isTitle ? (byId[automation.lastNonTitleProgram] || null) : programSrc;
+    const anySolo = srcs.some((s) => !!s.solo);
+    const afvOn = !base || !base.afv || (base.id === automation.program)
+      || (automation.ovChannels || []).some((ch) => ch.on && ch.sourceId === base.id);
+    const audibleNow = !!base && afvOn && !base.muted && (!anySolo || !!base.solo) && !automation.masterMute;
+    const outVol = audibleNow ? Math.round((base.volume || 0) * (automation.masterVolume / 100)) : 0;
+    const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v : d;
+    const overlays = (automation.ovChannels || []).map((ch) => {
+      const s = byId[ch.sourceId] || null;
+      const kind = !s ? 'none' : (s.kind === 'TITLE' ? 'title' : (s.mediaKind === 'image' ? 'image' : s.mediaKind === 'video' ? 'video' : 'none'));
+      return {
+        ch: ch.id, on: !!ch.on && !!s, ver: ch.ver || 0, anim: ch.anim || 'fade', kind,
+        title: s && s.kind === 'TITLE' ? (s.titleText || '') : '',
+        subtitle: s && s.kind === 'TITLE' ? (s.subtitleText || '') : '',
+        url: s ? (s.mediaUrl || '') : '',
+        mediaTime: s ? (s.mediaTime || 0) : 0,
+        mediaPlaying: s ? !!s.mediaPlaying : false,
+        mediaLoop: s ? !!s.mediaLoop : false,
+        transformScale: num(s && s.transformScale, 1), transformX: num(s && s.transformX, 0), transformY: num(s && s.transformY, 0),
+        transformOpacity: num(s && s.transformOpacity, 100),
+        transformCropL: num(s && s.transformCropL, 0), transformCropR: num(s && s.transformCropR, 0),
+        transformCropT: num(s && s.transformCropT, 0), transformCropB: num(s && s.transformCropB, 0),
+        z: ch.id,
+      };
+    });
+    return {
+      id: base ? base.id : 0,
+      name: base ? base.name : '',
+      color: base ? base.color : '#3f6fd8',
+      transition: automation.transition,
+      transitionId: automation.transitionId,
+      transitionDur: automation.duration * 1000,
+      overlayEnabled: false, overlayTitle: '', overlaySubtitle: '', overlays,
+      volume: outVol, muted: outVol <= 0,
+      mediaKind: base ? base.mediaKind || '' : '',
+      mediaUrl: base ? base.mediaUrl || '' : '',
+      mediaTime: base ? (base.mediaTime || 0) : 0,
+      mediaPlaying: base ? !!base.mediaPlaying : false,
+      mediaLoop: base ? !!base.mediaLoop : false,
+      transformScale: num(base && base.transformScale, 1), transformX: num(base && base.transformX, 0), transformY: num(base && base.transformY, 0),
+      transformOpacity: num(base && base.transformOpacity, 100),
+      transformCropL: num(base && base.transformCropL, 0), transformCropR: num(base && base.transformCropR, 0),
+      transformCropT: num(base && base.transformCropT, 0), transformCropB: num(base && base.transformCropB, 0),
+    };
+  }
+
+  function playlistDur(entry) {
+    if (!entry) return 3;
+    if (entry.duration > 0) return entry.duration;
+    const src = (automation.sources || []).find((s) => s.id === entry.sourceId);
+    const real = src && src.mediaKind === 'video' ? Number(automation.durationMap[src.id]) : 0;
+    return real > 0 ? real : Math.max(1, automation.duration);
+  }
+
+  // 列表推进：与面板 advancePlaylist 语义一致；切镜走硬切（transitionId 不递增）。
+  function hostAdvancePlaylist() {
+    const list = automation.playlist || [];
+    if (!list.length) { automation.playlistActive = false; automation.playlistIndex = -1; return; }
+    let next = automation.playlistIndex + 1;
+    if (next >= list.length) {
+      if (automation.playlistLoop) next = 0;
+      else { automation.playlistActive = false; automation.playlistIndex = -1; return; }
+    }
+    const entry = list[next];
+    const src = (automation.sources || []).find((s) => s.id === entry.sourceId);
+    automation.playlistIndex = next;
+    if (!src) { automation.playlistDeadline = Date.now() + 150; return; } // 源被删：短暂等待后再试
+    const oldProgram = automation.program;
+    automation.program = src.id;
+    automation.preview = oldProgram;
+    if (src.mediaKind === 'video') { src.mediaTime = 0; src.mediaPlaying = true; }
+    automation.transitioning = false;
+    automation.playlistDeadline = Date.now() + Math.max(0.2, playlistDur(entry)) * 1000;
+  }
+
+  // 图片轮播：切到下一张 image 源（硬切）。
+  function hostSlideNext() {
+    const imgs = (automation.sources || []).filter((s) => s && s.mediaKind === 'image');
+    if (!imgs.length) { automation.slideDeadline = Date.now() + Math.max(1, automation.slideInterval) * 1000; return; }
+    const curIdx = imgs.findIndex((s) => s.id === automation.program);
+    const next = imgs[(curIdx + 1) % imgs.length];
+    automation.preview = automation.program;
+    automation.program = next.id;
+    automation.transitioning = false;
+    automation.slideDeadline = Date.now() + Math.max(1, automation.slideInterval) * 1000;
+  }
+
+  // 接管：从当前 state + 已捕获的运行时数据建立基线，立刻推一帧确立权威。
+  function beginTakeover(now) {
+    hostAuthoritative = true;
+    automation.lastTick = now;
+    const pgm = (automation.sources || []).find((s) => s.id === state.id);
+    if (pgm && typeof state.mediaTime === 'number') pgm.mediaTime = state.mediaTime;
+    automation.transitionDeadline = automation.transitioning
+      ? now + (typeof state.transitionDur === 'number' ? state.transitionDur : 0) : 0;
+    automation.playlistDeadline = automation.playlistActive
+      ? now + Math.max(0.2, playlistDur(automation.playlist[automation.playlistIndex])) * 1000 : 0;
+    automation.slideDeadline = now + Math.max(1, automation.slideInterval) * 1000;
+    hostPost(buildOutputPatch());
+  }
+
+  function tick() {
+    const now = Date.now();
+    if (!hostAuthoritative) {
+      if (now - lastPanelSeen > OFFLINE_MS) beginTakeover(now);
+      return;
+    }
+    let dirty = false;
+    const dt = (now - (automation.lastTick || now)) / 1000;
+    automation.lastTick = now;
+    // 1) 视频进度推进
+    for (const s of automation.sources || []) {
+      if (s && s.mediaKind === 'video' && s.mediaPlaying) {
+        let mt = (Number(s.mediaTime) || 0) + dt;
+        const dur = Number(automation.durationMap[s.id]) || 0;
+        if (s.mediaLoop && dur > 0) mt = mt % dur;
+        s.mediaTime = mt;
+        dirty = true;
+      }
+    }
+    // 2) 转场收尾
+    if (automation.transitioning && now >= automation.transitionDeadline) {
+      automation.transitioning = false;
+      dirty = true;
+    }
+    // 3) 列表播放（定时到点 或 视频播完提前切换）
+    if (automation.playlistActive) {
+      const entry = (automation.playlist || [])[automation.playlistIndex];
+      let go = now >= automation.playlistDeadline;
+      if (!go && entry) {
+        const src = (automation.sources || []).find((s) => s.id === entry.sourceId);
+        const real = src && src.mediaKind === 'video' ? (Number(automation.durationMap[src.id]) || 0) : 0;
+        if (real > 0 && (Number(src.mediaTime) || 0) >= real - 0.4) go = true;
+      }
+      if (go) { hostAdvancePlaylist(); dirty = true; }
+    }
+    // 4) 图片轮播（列表播放时不叠加轮播，避免两个时钟抢节目通道）
+    if (automation.slideEnabled && !automation.playlistActive && now >= automation.slideDeadline) {
+      hostSlideNext(); dirty = true;
+    }
+    if (dirty) hostPost(buildOutputPatch());
+  }
+
   // SSE 实时推送：/state 更新后立刻推给输出页，避免 500ms 轮询造成画面一卡一卡。
   const sseClients = new Set();
   function pushSse() {
@@ -670,8 +899,9 @@ export function apply(ctx) {
       req.on('end', () => {
         if (tooBig) { try { res.writeHead(413); res.end(); } catch (_) {} return; }
         try {
-          JSON.parse(body);
+          const cfg = JSON.parse(body);
           writeFileSync(CONFIG_FILE, body, 'utf8');
+          syncFromConfig(cfg);
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true }));
         } catch (e) {
@@ -822,7 +1052,15 @@ export function apply(ctx) {
             res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('bad seq'); return;
           }
           // 单调序号：丢弃迟到的旧写入，避免关闭/重新打开竞态把输出页重新锁成关闭。
-          if (incoming.seq >= state.seq) { state = Object.assign({}, state, incoming); pushSse(); }
+          if (incoming.seq >= state.seq) {
+            // 只有有效的新序号写入才算"在线"心跳、才捕获运行时字段；
+            // 迟到的低 seq 请求（如飞行中的旧心跳）不得取消 Host 接管，否则面板已卸载时输出冻结。
+            notePanelSeen();
+            capturePanelState(incoming);
+            state = Object.assign({}, state, incoming);
+            hostSeq = Math.max(hostSeq, state.seq);
+            pushSse();
+          }
         } catch (_) { res.writeHead(400); res.end('bad json'); return; }
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('ok');
       });
@@ -831,6 +1069,25 @@ export function apply(ctx) {
     if (url.pathname === '/state' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(state)); return;
+    }
+    // 面板重挂握手：返回 Host 权威快照并交还控制权（hostAuthoritative 表示接管期间是否发生过推进）。
+    if (url.pathname === '/automation/sync' && req.method === 'GET') {
+      const wasAuthoritative = hostAuthoritative;
+      hostAuthoritative = false;
+      lastPanelSeen = Date.now();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        hostAuthoritative: wasAuthoritative,
+        state: state,
+        automation: {
+          program: automation.program, preview: automation.preview,
+          playlistActive: automation.playlistActive, playlistIndex: automation.playlistIndex,
+          transitionId: automation.transitionId, transitioning: automation.transitioning,
+          durationMap: automation.durationMap,
+          mediaTime: state.mediaTime, mediaId: state.id,
+        },
+      }));
+      return;
     }
     if (url.pathname === '/' || url.pathname === '/output') {
       const rawLang = url.searchParams.get('lang') || 'zh';
@@ -851,9 +1108,11 @@ export function apply(ctx) {
   });
   server.on('error', (err) => { if (err && err.code !== 'EADDRINUSE') console.error('[vmix-director] output server:', err); });
   server.listen(PORT, HOST);
+  const tickTimer = setInterval(tick, TICK_MS);
 
   ctx.effect(() => {
     return () => {
+      clearInterval(tickTimer);
       for (const client of sseClients) { try { client.end(); } catch (_) {} }
       sseClients.clear();
       try { server.close(); } catch (_) { /* ignore */ }
