@@ -219,6 +219,9 @@ window.__ModuleLoader__.load({
         ovChannels: c.ovChannels || defaultOvChannels(),
         playlist: (c.playlist || []).map((x) => ({ id: x.id, sourceId: x.sourceId, duration: x.duration, transition: x.transition })),
         playlistLoop: !!c.playlistLoop,
+        // 后台运行：视频真实时长与列表 id 计数器需落盘，Host 接管后才能继续推进。
+        mediaDurations: c.mediaDurations || {},
+        nextPlaylistId: c.nextPlaylistId || 1,
       };
     }
     function validConfig(c) {
@@ -278,6 +281,8 @@ window.__ModuleLoader__.load({
       if (c.playlistLoop !== undefined && typeof c.playlistLoop !== 'boolean') return false;
       if (c.masterVolume !== undefined && (typeof c.masterVolume !== 'number' || !isFinite(c.masterVolume) || c.masterVolume < 0 || c.masterVolume > 100)) return false;
       if (c.masterMute !== undefined && typeof c.masterMute !== 'boolean') return false;
+      if (c.mediaDurations !== undefined && (typeof c.mediaDurations !== 'object' || c.mediaDurations === null || Array.isArray(c.mediaDurations))) return false;
+      if (c.nextPlaylistId !== undefined && (!Number.isInteger(c.nextPlaylistId) || c.nextPlaylistId <= 0)) return false;
       return true;
     }
 
@@ -701,6 +706,9 @@ window.__ModuleLoader__.load({
       const [configMsg, setConfigMsg] = useState('');
       // Host 磁盘校正完成前不自动写 Host，避免首屏默认配置覆盖磁盘上已保存的配置。
       const hostInitRef = useRef(false);
+      // 后台运行握手：完成前不推送，避免旧序号被 Host 单调序号拒绝 / 覆盖 Host 权威状态。
+      const hostHandshakeDoneRef = useRef(false);
+      const syncOutputRef = useRef(null);
       const [pgmDuration, setPgmDuration] = useState(0);
       const [pvDuration, setPvDuration] = useState(0);
       const [settingsId, setSettingsId] = useState(null);
@@ -987,7 +995,7 @@ window.__ModuleLoader__.load({
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
           slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
-          masterVolume, masterMute,
+          masterVolume, masterMute, mediaDurations: durationMapRef.current, nextPlaylistId,
         });
         try { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch (e) { /* storage unavailable or full */ }
         if (hostInitRef.current) {
@@ -997,6 +1005,51 @@ window.__ModuleLoader__.load({
           }).catch(() => {});
         }
       }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels, playlist, playlistLoop, masterVolume, masterMute]);
+
+      // Host 接管握手：面板重挂后拉回 Host 的权威状态。必须抬高本地序号，
+      // 否则 Host 接管期间推的 seq 更高，面板自己的 POST 会被单调序号拒绝。
+      function applyHostSnapshot() {
+        fetch(OUTPUT_ORIGIN + '/automation/sync')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((info) => {
+            if (info) {
+              const st = info.state || {};
+              const au = info.automation || {};
+              if (typeof st.seq === 'number' && st.seq > stateSeq) stateSeq = st.seq;
+              // 仅当 Host 确实接管过（或列表仍在播放）时才覆盖本地状态；
+              // 首次打开面板时 Host 状态与配置一致，无需覆盖。
+              if (info.hostAuthoritative || (au.playlistActive && au.playlistIndex >= 0)) {
+                if (typeof au.program === 'number') { setProgram(au.program); programRef.current = au.program; }
+                if (typeof au.preview === 'number') { setPreview(au.preview); previewRef.current = au.preview; }
+                if (typeof au.playlistActive === 'boolean') { setPlaylistActive(au.playlistActive); playlistActiveRef.current = au.playlistActive; }
+                if (typeof au.playlistIndex === 'number') { setPlaylistIndex(au.playlistIndex); playlistIndexRef.current = au.playlistIndex; }
+                if (typeof au.transitionId === 'number') { setTransitionId(au.transitionId); transitionIdRef.current = au.transitionId; }
+                if (typeof au.mediaId === 'number' && typeof st.mediaTime === 'number') {
+                  patchSource(au.mediaId, { mediaTime: st.mediaTime });
+                }
+                if (au.mediaDurations && typeof au.mediaDurations === 'object') {
+                  durationMapRef.current = Object.assign({}, au.mediaDurations);
+                }
+                // 后台接管期间列表可能已推进到新条目；面板重挂后必须按当前条目重建定时器，
+                // 否则图片/无真实时长的条目会因 timer=null 永久卡死（视频条目靠 250ms 时钟仍可推进）。
+                if (playlistActiveRef.current && playlistIndexRef.current >= 0) {
+                  clearPlaylistTimer();
+                  const curEntry = playlistRef.current[playlistIndexRef.current];
+                  if (curEntry) {
+                    const dur = playlistEntryDuration(curEntry);
+                    playlistTimerRef.current = setTimeout(() => advancePlaylist(playlistIndexRef.current, 'timer'), Math.max(0.2, dur) * 1000);
+                  }
+                }
+              }
+            }
+            hostHandshakeDoneRef.current = true;
+            if (syncOutputRef.current) syncOutputRef.current();
+          })
+          .catch(() => {
+            hostHandshakeDoneRef.current = true;
+            if (syncOutputRef.current) syncOutputRef.current();
+          });
+      }
 
       // 启动异步校正：从 Host 磁盘恢复（localStorage 在 dsh-app://app 下可能不持久）。
       // 用 initCfg.savedAt（首屏捕获、尚未被自动保存 effect 覆盖）比较，谁新用谁。
@@ -1021,6 +1074,10 @@ window.__ModuleLoader__.load({
               setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
               setMasterVolume(typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100);
               setMasterMute(!!cfg.masterMute);
+              if (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') {
+                durationMapRef.current = Object.assign({}, cfg.mediaDurations);
+              }
+              if (Number(cfg.nextPlaylistId) > 0) nextPlaylistId = Number(cfg.nextPlaylistId);
               setSlideEnabled(!!cfg.slideEnabled);
               setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
               if (Array.isArray(cfg.playlist)) {
@@ -1040,14 +1097,16 @@ window.__ModuleLoader__.load({
             const finalCfg = hostNewer ? cfg : serializeConfig({
               sources, program, preview, duration, transition,
               slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
-              masterVolume, masterMute,
+              masterVolume, masterMute, mediaDurations: durationMapRef.current, nextPlaylistId,
             });
             fetch(OUTPUT_ORIGIN + '/config', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(finalCfg),
             }).catch(() => {});
           })
-          .catch(() => { hostInitRef.current = true; });
+          // 去重：只在外层调用一次 applyHostSnapshot，避免内层 fetch 未 return 导致双调用
+          // （与心跳抢跑叠加时两次都拿 false，无法恢复到 Host 权威状态）。
+          .catch(() => { hostInitRef.current = true; }).then(() => applyHostSnapshot());
         return () => { cancelled = true; };
       }, []);
 
@@ -1162,6 +1221,21 @@ window.__ModuleLoader__.load({
         };
       }
 
+      // 随 /state 推送给 Host 的运行时字段（不写磁盘配置）。Host 在面板卸载后
+      // 依据这些字段建立自动化基线，继续推进列表/图片轮播/转场收尾。
+      function hostRuntimeFields() {
+        return {
+          program: programRef.current, preview: previewRef.current,
+          duration: durationRef.current, transition: transition,
+          transitionId: transitionIdRef.current,
+          masterVolume: masterVolumeRef.current, masterMute: masterMuteRef.current,
+          playlistActive: playlistActiveRef.current, playlistIndex: playlistIndexRef.current,
+          playlistLoop: playlistLoopRef.current, transitioning: transitioningRef.current,
+          lastNonTitleProgram: lastNonTitleProgramRef.current,
+          mediaDurations: durationMapRef.current,
+        };
+      }
+
       // 叠加层：所有启用叠加的源（含字幕源）按序号排好序，铺在节目底图之上。
       function buildChannelOverlays() {
         const cur = sourcesRef.current || [];
@@ -1246,6 +1320,8 @@ window.__ModuleLoader__.load({
 
       // 把当前完整导播状态推送到输出页（输出页每 500ms 轮询 /state）。
       const syncOutput = useCallback(() => {
+        // 后台运行握手完成前不推送：Host 接管时 seq 更高，旧序号会被单调守卫拒绝。
+        if (!hostHandshakeDoneRef.current) return;
         // 关键：不再用 openedRef / transitioningRef 当推送守卫。输出窗口是独立 kiosk 进程，
         // 面板刷新/重载后 openedRef 会归零，但窗口仍开着；转场期间也必须持续推送媒体/音量，
         // 否则转场 1-3 秒内节目进度/音量变化被冻结，输出与节目失步。
@@ -1262,6 +1338,7 @@ window.__ModuleLoader__.load({
           mediaTime: out.mediaTime, mediaPlaying: out.mediaPlaying, mediaLoop: out.mediaLoop,
           transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
           transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+          ...hostRuntimeFields(),
         });
       }, [
         programSource && programSource.id, programSource && programSource.kind,
@@ -1280,7 +1357,20 @@ window.__ModuleLoader__.load({
         anySolo, masterVolume, masterMute,
         sources, ovChannels, // 叠加通道的上屏/下屏/源/动画变化需要重推
       ]);
+      syncOutputRef.current = syncOutput;
       useEffect(() => { syncOutput(); }, [syncOutput]);
+
+      // 在线心跳：即便画面静止（没有视频/没有状态变化）也持续告知 Host 面板在线，
+      // 否则 4 秒后 Host 会误判面板离线而接管。心跳只带 presence，输出页忽略该字段。
+      useEffect(() => {
+        // 握手完成前不发心跳：否则慢路径下心跳先到 Host，会把 hostAuthoritative 提前交还，
+        // 使 applyHostSnapshot 拿不到权威状态而丢失 Host 接管期间的推进结果。
+        const id = setInterval(() => {
+          if (!hostHandshakeDoneRef.current) return;
+          postStateHTTP({ presence: { at: Date.now() } });
+        }, 1000);
+        return () => clearInterval(id);
+      }, []);
 
       // 面板刷新后 openedRef 归零，但输出窗口是独立 Edge kiosk 进程，刷新不影响它。
       // 挂载时查询 Host 的真实开关状态并恢复；否则 syncOutput 的守卫会跳过所有状态推送
@@ -1884,6 +1974,7 @@ window.__ModuleLoader__.load({
           mediaLoop: out.mediaLoop,
           transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
           transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+          ...hostRuntimeFields(),
         });
       }
 
@@ -1933,6 +2024,7 @@ window.__ModuleLoader__.load({
         if (transitioningRef.current) { setTransitioning(false); transitioningRef.current = false; }
         setPlaylistActive(false); playlistActiveRef.current = false;
         setPlaylistIndex(-1); playlistIndexRef.current = -1;
+        postStateHTTP(hostRuntimeFields());
       }
 
       const playlistActionsRef = useRef({});
@@ -1985,7 +2077,7 @@ window.__ModuleLoader__.load({
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
           slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
-          masterVolume, masterMute,
+          masterVolume, masterMute, mediaDurations: durationMapRef.current, nextPlaylistId,
         });
         try {
           const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
@@ -2018,6 +2110,10 @@ window.__ModuleLoader__.load({
             setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
             setMasterVolume(typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100);
             setMasterMute(!!cfg.masterMute);
+            if (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') {
+              durationMapRef.current = Object.assign({}, cfg.mediaDurations);
+            }
+            if (Number(cfg.nextPlaylistId) > 0) nextPlaylistId = Number(cfg.nextPlaylistId);
             stopPlaylist();
             setPlaylist(Array.isArray(cfg.playlist) ? cfg.playlist.map((x) => Object.assign({}, x)) : []);
             setPlaylistLoop(!!cfg.playlistLoop);
@@ -2041,6 +2137,8 @@ window.__ModuleLoader__.load({
                 slideEnabled: cfg.slideEnabled, slideInterval: cfg.slideInterval, nextSourceId, ovChannels: migratedImport.channels,
                 playlist: cfg.playlist || [], playlistLoop: !!cfg.playlistLoop,
                 masterVolume: (typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100), masterMute: !!cfg.masterMute,
+                mediaDurations: (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') ? cfg.mediaDurations : durationMapRef.current,
+                nextPlaylistId: (Number(cfg.nextPlaylistId) > 0 ? Number(cfg.nextPlaylistId) : nextPlaylistId),
               })));
             } catch (e) { /* storage unavailable */ }
             const nonTitle = cfg.sources.find((x) => x.id === cfg.program && x.kind !== 'TITLE')
