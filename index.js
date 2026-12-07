@@ -137,7 +137,7 @@ mediaA=el('mediaA'),imgA=el('imgA'),mediaB=el('mediaB'),imgB=el('imgB'),
 closed=el('closed'),
 overlay=el('overlay'),ovTitle=el('ovTitle'),ovSubtitle=el('ovSubtitle'),
 overlaysHost=el('overlays');
-var lastId=null,lastTid=-1,animating=false,overlaySig='',overlayNodes={};
+var lastId=null,lastTid=-1,animating=false,animTimer=null,animTid=-1,currentState=null,overlaySig='',overlayNodes={};
 // 把某一层的媒体画面同步到 d：kind=image 用 <img>，kind=video 用 <video>，其它隐藏。
 function paintMedia(layer,mediaEl,imgEl,d){
   var kind=d.mediaKind||'',url=d.mediaUrl||'';
@@ -293,11 +293,21 @@ function renderOverlays(list){
   });
 }
 
+function stopAnim(){
+  if(animTimer){clearTimeout(animTimer);animTimer=null;}
+  animating=false;animTid=-1;
+  layerB.classList.remove('anim-fade','anim-dissolve','anim-wipe','anim-zoom','anim-slide');
+  layerB.style.removeProperty('--dur');
+  layerB.style.opacity='0';
+  paintMedia(layerB,mediaB,imgB,{mediaKind:'',mediaUrl:''});
+}
 function apply(d){
   if(!d)return;
+  currentState=d;
   if(d.closed){
     // 关闭输出时立即暂停两层视频，音频随之停止，避免面板解除静音前的瞬态回声。
     try{mediaA.pause();mediaB.pause();}catch(e){}
+    stopAnim();
     overlaysHost.innerHTML='';overlaySig='';overlayNodes={};
     if(d.closedText)closed.textContent=d.closedText;
     closed.classList.add('on');
@@ -307,27 +317,30 @@ function apply(d){
   if(typeof d.id==='number'){
     var changed=(lastId!==null&&d.id!==lastId),tid=(typeof d.transitionId==='number'?d.transitionId:0);
     if(changed&&tid!==lastTid){
-      // 把新节目画到 B 层，播放转场动画，动画结束后把 A 层同步为新节目并隐藏 B。
-      animating=true;
+      // 新转场（AUTO / 列表带转场）：取消旧动画，把目标节目画到 B 层播放动画。
+      if(animTimer){clearTimeout(animTimer);animTimer=null;}
+      animating=true;animTid=tid;
       paint(layerB,bgB,d);
       var dur=d.transitionDur||800;
       animate(layerB,d.transition||'fade',dur);
       layerB.style.opacity='1';
-      setTimeout(function(){
-        paint(layerA,bgA,d);
-        // 动画结束：停掉并隐藏 B 层媒体，避免 opacity=0 的视频继续解码耗 CPU。
-        paintMedia(layerB,mediaB,imgB,{mediaKind:'',mediaUrl:''});
-        // 清掉动画类（class 上的 animation 终值会压过行内 opacity），再隐藏 B 层。
-        layerB.classList.remove('anim-fade','anim-dissolve','anim-wipe','anim-zoom','anim-slide');
-        layerB.style.removeProperty('--dur');
-        layerB.style.opacity='0';
-        animating=false;
+      animTimer=setTimeout(function(){
+        // 用最新完整状态收尾，而非闭包启动时的旧 d：转场期间节目进度/音量变化不丢失。
+        paint(layerA,bgA,currentState||d);
+        stopAnim();
       },dur);
-    }else if(!animating){
-      // CUT（或初次渲染）：直接更新 A 层，B 层立即隐藏。
+    }else if(changed&&tid===lastTid){
+      // CUT（硬切）：立即取消进行中的动画并画 A 层，避免旧转场覆盖硬切结果。
+      stopAnim();
       paint(layerA,bgA,d);
-      layerB.classList.remove('anim-fade','anim-dissolve','anim-wipe','anim-zoom','anim-slide');
-      layerB.style.opacity='0';
+    }else if(animating){
+      // 转场进行中、同 id 的普通更新：目标节目在 B 层，持续同步其画面/变换/音量与节目一致。
+      // 用 paint（内含 paintMedia）而非只调 paintMedia，否则转场期间 B 层的颜色、缩放、
+      // 位移、裁剪不跟随节目更新，转场结束才跳变——同样是"输出与节目不同步"。
+      paint(layerB,bgB,d);
+    }else{
+      // 普通更新：画 A 层。
+      paint(layerA,bgA,d);
     }
     lastId=d.id;lastTid=tid;
   }
@@ -336,7 +349,6 @@ function apply(d){
     ovTitle.textContent=d.overlayTitle||'';ovSubtitle.textContent=d.overlaySubtitle||'';
   }
   if(d.overlays!==undefined)renderOverlays(d.overlays);
-  // A 层媒体已在 paint() 内同步（CUT 与 500ms 轮询都会调 paint），不要再画一次。
 }
 var lastSeq=-1;
 function recv(d){
