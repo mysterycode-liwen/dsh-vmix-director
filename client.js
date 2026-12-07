@@ -1860,28 +1860,21 @@ window.__ModuleLoader__.load({
 
       const playlistLastAdvanceRef = useRef({ index: -1, at: 0 });
 
-      // 列表专用转场：只发一次转场启动信号（transitionId 递增 + 条目转场/时长），
-      // 不进 performAuto 的 transitioning 状态机，也不占用它的 timerRef 收尾定时器。
-      // 否则条目自定义停留时长与全局转场时长两套定时器会互相覆盖 program/preview。
+      // 列表切换走硬切：节目立即完全替换，输出页 changed=true 且 transitionId 不变 →
+      // 走硬切分支 stopAnim()+paint(layerA) 直接画新源，旧内容绝不残留。
+      // 条目的停留时长 dur 只控制"何时切下一条"，绝不拿它当转场动画时长——
+      // 曾误用 dur（视频真实时长可达数十秒）当淡出动画时长，导致旧内容长期留在扩展屏。
       function playlistSwitchTo(src, entry, dur) {
         const cur = programRef.current;
-        const useTransition = entry.transition ? entry.transition : playlistTransRef.current;
-        const doTransition = cur !== src.id && useTransition && dur > 0;
-        if (doTransition) {
-          const nextId = transitionIdRef.current + 1;
-          setTransitionId(nextId);
-          transitionIdRef.current = nextId;
-        }
         if (cur !== src.id) showAsProgram(src.id);
+        // transitionId 不递增：输出页据此判定为硬切而非转场，避免任何旧画面淡出残留。
         // 推完整当前状态到输出页：src 已是同步写回 sourcesRef 的最新对象，媒体真值正确。
-        // 无论是否转场都推一次：转场由「id 变化 + tid 变化」触发动画；非转场（含列表第一条
-        // 恰为当前节目、cur===src.id）则直接纠正/更新输出页的媒体与音量。
         const out = effectiveOutput(src);
         postStateHTTP({
           id: out.id, name: out.name, color: out.color,
           fs: t('fullscreen'), tag: t('outputTag'),
-          transition: doTransition ? useTransition : transition,
-          transitionId: transitionIdRef.current, transitionDur: (doTransition ? dur : duration) * 1000,
+          transition: transition,
+          transitionId: transitionIdRef.current, transitionDur: duration * 1000,
           overlayEnabled: false, overlayTitle: '', overlaySubtitle: '',
           overlays: buildChannelOverlays(),
           volume: out.volume, muted: out.muted,
