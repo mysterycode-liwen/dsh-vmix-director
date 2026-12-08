@@ -53,7 +53,6 @@ window.__ModuleLoader__.load({
       uploadFail: '导入失败，请重试。', unsupportedFormat: '不支持该文件格式，请导入图片或常见视频文件。', noMedia: '该输入源暂无媒体。',
       mediaImage: '图片', mediaVideo: '视频', mediaNone: '无媒体',
       play: '播放', pause: '暂停', loop: '循环', clearMedia: '清除媒体',
-      slideShow: '图片轮播', slideInterval: '轮播间隔（秒）', slideStart: '开始轮播', slideStop: '停止轮播',
       mediaLoading: '导入中…', selectMedia: '选择本地图片或视频文件',
       programTransport: '节目播放控制', noPgmVideo: '节目源暂无视频，点 📁 导入', stop: '停止', seek: '播放进度', replay: '重播',
       previewTransport: '预览播放控制', noPvVideo: '预览源暂无视频，点 📁 导入',
@@ -129,7 +128,6 @@ window.__ModuleLoader__.load({
       uploadFail: 'Import failed. Please retry.', unsupportedFormat: 'Unsupported file type. Import an image or a common video file.', noMedia: 'No media on this input.',
       mediaImage: 'Image', mediaVideo: 'Video', mediaNone: 'No media',
       play: 'Play', pause: 'Pause', loop: 'Loop', clearMedia: 'Clear media',
-      slideShow: 'Slideshow', slideInterval: 'Interval (s)', slideStart: 'Start slideshow', slideStop: 'Stop slideshow',
       mediaLoading: 'Importing…', selectMedia: 'Select a local image or video file',
       programTransport: 'Program playback', noPgmVideo: 'No video on the program source. Click 📁 to import.', stop: 'Stop', seek: 'Seek', replay: 'Replay',
       previewTransport: 'Preview playback', noPvVideo: 'No video on the preview source. Click 📁 to import.',
@@ -235,7 +233,6 @@ window.__ModuleLoader__.load({
         masterMute: !!c.masterMute,
         program: c.program, preview: c.preview,
         duration: c.duration, transition: c.transition,
-        slideEnabled: c.slideEnabled, slideInterval: c.slideInterval,
         ovChannels: c.ovChannels || defaultOvChannels(),
         playlist: (c.playlist || []).map((x) => ({ id: x.id, sourceId: x.sourceId, duration: x.duration, transition: x.transition })),
         playlistLoop: !!c.playlistLoop,
@@ -287,8 +284,6 @@ window.__ModuleLoader__.load({
       if (c.preview !== undefined && typeof c.preview !== 'number') return false;
       if (c.duration !== undefined && (typeof c.duration !== 'number' || !isFinite(c.duration) || c.duration < 1 || c.duration > 30)) return false;
       if (c.transition !== undefined && TRANSITIONS.indexOf(c.transition) < 0) return false;
-      if (c.slideEnabled !== undefined && typeof c.slideEnabled !== 'boolean') return false;
-      if (c.slideInterval !== undefined && (typeof c.slideInterval !== 'number' || !isFinite(c.slideInterval) || c.slideInterval < 1 || c.slideInterval > 60)) return false;
       if (c.nextSourceId !== undefined && (!Number.isInteger(c.nextSourceId) || c.nextSourceId <= 0)) return false;
       if (c.ovChannels !== undefined) {
         if (!Array.isArray(c.ovChannels) || c.ovChannels.length !== 4) return false;
@@ -472,8 +467,6 @@ window.__ModuleLoader__.load({
 .vd-modal-target{font-size:12px;color:var(--vd-fg3)}
 .vd-modal-divider{height:1px;background:var(--vd-line);margin:2px 0}
 .vd-upload{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
-.vd-slide-set{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--vd-fg3)}
-.vd-slide-set input{width:52px;min-height:24px;padding:2px 5px;border:1px solid var(--vd-line);border-radius:5px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:12px}
 .vd-transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px;padding:7px 8px;border:1px solid var(--vd-line);border-radius:8px;background:var(--vd-bg)}
 .vd-transport-label{font-size:10.5px;font-weight:700;letter-spacing:1px;color:var(--vd-fg3);width:100%}
 .vd-transport .vd-mini{width:28px;height:26px;font-size:13px}
@@ -865,13 +858,11 @@ window.__ModuleLoader__.load({
       const rendererRetryTimerRef = useRef(null);
       const [outputInfo, setOutputInfo] = useState('');
       const [outputError, setOutputError] = useState(false);
-      // 媒体：上传中标记 / 轮播设置
+      // 媒体：上传中标记
       const [mediaBusy, setMediaBusy] = useState(false);
       const [mediaStatus, setMediaStatus] = useState('');
       const [mediaStatusIsError, setMediaStatusIsError] = useState(false);
       const dropBusyRef = useRef(0); // 并发拖入：正在注册的文件数，归零才解除 busy
-      const [slideEnabled, setSlideEnabled] = useState(() => !!(initCfg && initCfg.slideEnabled));
-      const [slideInterval, setSlideInterval] = useState(() => initCfg && typeof initCfg.slideInterval === 'number' ? initCfg.slideInterval : 5);
       const [configMsg, setConfigMsg] = useState('');
       // Host 磁盘校正完成前不自动写 Host，避免首屏默认配置覆盖磁盘上已保存的配置。
       const hostInitRef = useRef(false);
@@ -896,7 +887,6 @@ window.__ModuleLoader__.load({
       const fileInputRef = useRef(null);
       const configFileRef = useRef(null);
       const targetSourceRef = useRef(null);
-      const slideTimerRef = useRef(null);
       const timerRef = useRef(null);
       const durationMapRef = useRef({}); // 每个视频源的真实时长，供循环取模与 seek 使用
       const openedRef = useRef(false);
@@ -1052,7 +1042,6 @@ window.__ModuleLoader__.load({
         if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
         if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
         if (playlistTimerRef.current) { clearTimeout(playlistTimerRef.current); playlistTimerRef.current = null; }
-        if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
         // 输出窗口是独立 Edge kiosk 进程，不应随面板刷新/卸载而关闭。
         // 只有顶栏「关闭输出」按钮（closeOutput）才真正关闭它；面板重新挂载时
         // 由 /status 恢复 openedRef。这样刷新面板不会中断导播输出。
@@ -1169,7 +1158,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
-          slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
+          nextSourceId, ovChannels, playlist, playlistLoop,
           masterVolume, masterMute, mediaDurations: durationMapRef.current, nextPlaylistId,
         });
         try { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch (e) { /* storage unavailable or full */ }
@@ -1179,7 +1168,7 @@ window.__ModuleLoader__.load({
             body: JSON.stringify(cfg),
           }).catch(() => {});
         }
-      }, [sources, program, preview, duration, transition, slideEnabled, slideInterval, ovChannels, playlist, playlistLoop, masterVolume, masterMute]);
+      }, [sources, program, preview, duration, transition, ovChannels, playlist, playlistLoop, masterVolume, masterMute]);
 
       // Host 接管握手：面板重挂后拉回 Host 的权威状态。必须抬高本地序号，
       // 否则 Host 接管期间推的 seq 更高，面板自己的 POST 会被单调序号拒绝。
@@ -1253,8 +1242,6 @@ window.__ModuleLoader__.load({
                 durationMapRef.current = Object.assign({}, cfg.mediaDurations);
               }
               if (Number(cfg.nextPlaylistId) > 0) nextPlaylistId = Number(cfg.nextPlaylistId);
-              setSlideEnabled(!!cfg.slideEnabled);
-              setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
               if (Array.isArray(cfg.playlist)) {
                 setPlaylist(cfg.playlist.map((x) => Object.assign({}, x)));
                 for (const pl of cfg.playlist) if (Number(pl.id) >= nextPlaylistId) nextPlaylistId = Number(pl.id) + 1;
@@ -1271,7 +1258,7 @@ window.__ModuleLoader__.load({
             hostInitRef.current = true;
             const finalCfg = hostNewer ? cfg : serializeConfig({
               sources, program, preview, duration, transition,
-              slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
+              nextSourceId, ovChannels, playlist, playlistLoop,
               masterVolume, masterMute, mediaDurations: durationMapRef.current, nextPlaylistId,
             });
             fetch(OUTPUT_ORIGIN + '/config', {
@@ -1415,7 +1402,7 @@ window.__ModuleLoader__.load({
       }
 
       // 随 /state 推送给 Host 的运行时字段（不写磁盘配置）。Host 在面板卸载后
-      // 依据这些字段建立自动化基线，继续推进列表/图片轮播/转场收尾。
+      // 依据这些字段建立自动化基线，继续推进列表/转场收尾。
       function hostRuntimeFields() {
         return {
           program: programRef.current, preview: previewRef.current,
@@ -2172,7 +2159,7 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id);
       }, []);
 
-      // 显示某路源为节目（供轮播调用）。
+      // 显示某路源为节目（列表播放调用）。
       function showAsProgram(id) {
         const cur = programRef.current;
         if (id === cur) return;
@@ -2181,21 +2168,6 @@ window.__ModuleLoader__.load({
         setProgram(id); programRef.current = id;
         setPreview(cur); previewRef.current = cur;
       }
-
-      // 图片轮播：定时把节目切到下一张图片源。
-      useEffect(() => {
-        if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
-        if (!slideEnabled) return;
-        const tick = () => {
-          const list = sourcesRef.current.filter((s) => s.mediaKind === 'image' && s.mediaUrl);
-          if (list.length < 2) return;
-          const cur = programRef.current;
-          const i = list.findIndex((s) => s.id === cur);
-          showAsProgram(list[(i + 1) % list.length].id);
-        };
-        slideTimerRef.current = setInterval(tick, Math.max(1, slideInterval) * 1000);
-        return () => { if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; } };
-      }, [slideEnabled, slideInterval]);
 
       // ---- 列表播放（vMix Playlist）----
       // 按条目顺序把源送上节目；条目可设停留秒数（0=用视频真实时长）与转场（空=全局）。
@@ -2375,18 +2347,16 @@ window.__ModuleLoader__.load({
         setProgram(1); setPreview(2); setDuration(3); setTransition('fade'); setTransitionId(0);
         setMasterVolume(100); setMasterMute(false);
         setEditingId(null); setSettingsId(null);
-        setSlideEnabled(false); setSlideInterval(5);
         stopPlaylist();
         setPlaylist([]); setPlaylistLoop(false); nextPlaylistId = 1;
         setOvChannels(defaultOvChannels());
-        if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
         if (fileInputRef.current) fileInputRef.current.value = '';
       }
 
       function exportConfig() {
         const cfg = serializeConfig({
           sources, program, preview, duration, transition,
-          slideEnabled, slideInterval, nextSourceId, ovChannels, playlist, playlistLoop,
+          nextSourceId, ovChannels, playlist, playlistLoop,
           masterVolume, masterMute, mediaDurations: durationMapRef.current, nextPlaylistId,
         });
         try {
@@ -2416,8 +2386,6 @@ window.__ModuleLoader__.load({
             prevPreviewIdRef.current = restoredPreviewImport;
             setDuration(typeof cfg.duration === 'number' ? cfg.duration : 3);
             setTransition(TRANSITIONS.indexOf(cfg.transition) >= 0 ? cfg.transition : 'fade');
-            setSlideEnabled(!!cfg.slideEnabled);
-            setSlideInterval(typeof cfg.slideInterval === 'number' ? cfg.slideInterval : 5);
             setMasterVolume(typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100);
             setMasterMute(!!cfg.masterMute);
             if (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') {
@@ -2434,7 +2402,6 @@ window.__ModuleLoader__.load({
             const ovMigrated = migratedImport.migrated;
             setEditingId(null); setSettingsId(null);
             if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
-            if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
             setTransitioning(false); transitioningRef.current = false;
             // 显式持久化一次，确保提升后的 nextSourceId 立即写入（自动保存 effect 仅依赖 state）。
             const restoredProgram = cfg.sources.some((x) => x.id === cfg.program) ? cfg.program : cfg.sources[0].id;
@@ -2444,7 +2411,7 @@ window.__ModuleLoader__.load({
               localStorage.setItem(CONFIG_KEY, JSON.stringify(serializeConfig({
                 sources: cfg.sources, program: restoredProgram, preview: restoredPreview,
                 duration: cfg.duration, transition: cfg.transition,
-                slideEnabled: cfg.slideEnabled, slideInterval: cfg.slideInterval, nextSourceId, ovChannels: migratedImport.channels,
+                nextSourceId, ovChannels: migratedImport.channels,
                 playlist: cfg.playlist || [], playlistLoop: !!cfg.playlistLoop,
                 masterVolume: (typeof cfg.masterVolume === 'number' ? cfg.masterVolume : 100), masterMute: !!cfg.masterMute,
                 mediaDurations: (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') ? cfg.mediaDurations : durationMapRef.current,
@@ -2845,24 +2812,6 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
-          ),
-        ),
-        h('section', { className: 'vd-section' },
-          h('div', { className: 'vd-grid-label' }, h('span', null, t('slideShow'))),
-          h('label', { className: 'vd-check' },
-            h('input', {
-              type: 'checkbox', checked: slideEnabled,
-              onChange: (e) => setSlideEnabled(e.target.checked),
-            }),
-            slideEnabled ? t('slideStop') : t('slideStart'),
-          ),
-          h('div', { className: 'vd-slide-set' },
-            h('span', null, t('slideInterval')),
-            h('input', {
-              type: 'number', min: 1, max: 60, value: slideInterval,
-              'aria-label': t('slideInterval'),
-              onChange: (e) => setSlideInterval(Math.max(1, Math.min(60, Number(e.target.value) || 1))),
-            }),
           ),
         ),
         h('section', { className: 'vd-section' },
