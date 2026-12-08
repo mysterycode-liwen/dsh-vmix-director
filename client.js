@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
       masterVolume: '主音量', masterMute: '主静音', afv: '音频跟随视频', vu: '电平', db: '分贝', muteAll: '全部静音', clearSolo: '清除 Solo',
       // 字幕源文字
       overlayTitle: '标题文字', overlaySubtitle: '副标题文字',
-      titleStyle: '字幕样式', titleFontFamily: '字体', titleFontSize: '字号', titleColor: '标题颜色', titleStroke: '描边宽度', titleStrokeColor: '描边颜色', titleBg: '背景颜色', titleBgOpacity: '背景不透明度', titleBold: '粗体', titleAlign: '对齐', titleLineHeight: '行距', titlePreview: '预览文字', titleStyleHint: '仅作用于字幕源文字；颜色为 CSS 值（如 #fff、rgba(0,0,0,.6)）。',
+      titleStyle: '标题样式', titleFontFamily: '字体', titleFontSize: '字号', titleColor: '标题颜色', titleStroke: '描边宽度', titleStrokeColor: '描边颜色', titleBg: '背景颜色', titleBgOpacity: '背景不透明度', titleBold: '粗体', titleAlign: '对齐', titleLineHeight: '行距', titlePreview: '预览文字', titleStyleHint: '背景为整框共享；颜色为 CSS 值（如 #fff、rgba(0,0,0,.6)）。', subStyle: '副标题样式', subStyleHint: '留空则继承标题的对应样式；背景色与标题共享。', subFontFamily: '字体', subFontSize: '字号', subColor: '副标题颜色', subStroke: '描边宽度', subStrokeColor: '描边颜色', subBold: '粗体', subAlign: '对齐', subLineHeight: '行距',
       // 新增：快捷键
       shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=过渡 · 1-9=选预览',
       // 新增：媒体（图片/视频）
@@ -120,7 +120,7 @@ window.__ModuleLoader__.load({
       mixer: 'Audio mixer', volume: 'Volume', mute: 'Mute', solo: 'Solo',
       masterVolume: 'Master volume', masterMute: 'Master mute', afv: 'Audio follow video', vu: 'Level', db: 'dB', muteAll: 'Mute all', clearSolo: 'Clear solo',
       overlayTitle: 'Title text', overlaySubtitle: 'Subtitle text',
-      titleStyle: 'Title style', titleFontFamily: 'Font family', titleFontSize: 'Font size', titleColor: 'Title color', titleStroke: 'Stroke width', titleStrokeColor: 'Stroke color', titleBg: 'Background color', titleBgOpacity: 'Background opacity', titleBold: 'Bold', titleAlign: 'Alignment', titleLineHeight: 'Line height', titlePreview: 'Preview text', titleStyleHint: 'Applies to title-source text only. Colors are CSS values (e.g. #fff, rgba(0,0,0,.6)).',
+      titleStyle: 'Title style', titleFontFamily: 'Font family', titleFontSize: 'Font size', titleColor: 'Title color', titleStroke: 'Stroke width', titleStrokeColor: 'Stroke color', titleBg: 'Background color', titleBgOpacity: 'Background opacity', titleBold: 'Bold', titleAlign: 'Alignment', titleLineHeight: 'Line height', titlePreview: 'Preview text', titleStyleHint: 'Background is shared by the whole box. Colors are CSS values (e.g. #fff, rgba(0,0,0,.6)).', subStyle: 'Subtitle style', subStyleHint: 'Leave blank to inherit the matching title style; background is shared.', subFontFamily: 'Font family', subFontSize: 'Font size', subColor: 'Subtitle color', subStroke: 'Stroke width', subStrokeColor: 'Stroke color', subBold: 'Bold', subAlign: 'Alignment', subLineHeight: 'Line height',
       shortcuts: 'Shortcuts', shortcutHint: 'Space=CUT · Enter=AUTO · 1-9=preview',
       // Media (image/video)
       media: 'Media', addMedia: 'Image / video', uploadMedia: 'Import file',
@@ -258,7 +258,7 @@ window.__ModuleLoader__.load({
         if (x.mediaTime !== undefined && (typeof x.mediaTime !== 'number' || !isFinite(x.mediaTime) || x.mediaTime < 0)) return false;
         if (x.titleText !== undefined && typeof x.titleText !== 'string') return false;
         if (x.subtitleText !== undefined && typeof x.subtitleText !== 'string') return false;
-        for (const k of ['titleFontFamily', 'titleColor', 'titleStrokeColor', 'titleBg']) {
+        for (const k of ['titleFontFamily', 'titleColor', 'titleStrokeColor', 'titleBg', 'subFontFamily', 'subColor', 'subStrokeColor', 'subAlign']) {
           if (x[k] !== undefined && typeof x[k] !== 'string') return false;
         }
         if (x.titleFontSize !== undefined && (typeof x.titleFontSize !== 'number' || !isFinite(x.titleFontSize) || x.titleFontSize < 8 || x.titleFontSize > 200)) return false;
@@ -267,6 +267,11 @@ window.__ModuleLoader__.load({
         if (x.titleLineHeight !== undefined && (typeof x.titleLineHeight !== 'number' || !isFinite(x.titleLineHeight) || x.titleLineHeight < 0.8 || x.titleLineHeight > 3)) return false;
         if (x.titleBold !== undefined && typeof x.titleBold !== 'boolean') return false;
         if (x.titleAlign !== undefined && ['left', 'center', 'right'].indexOf(x.titleAlign) < 0) return false;
+        if (x.subFontSize !== undefined && (typeof x.subFontSize !== 'number' || !isFinite(x.subFontSize) || x.subFontSize < 8 || x.subFontSize > 200)) return false;
+        if (x.subStroke !== undefined && (typeof x.subStroke !== 'number' || !isFinite(x.subStroke) || x.subStroke < 0 || x.subStroke > 20)) return false;
+        if (x.subLineHeight !== undefined && (typeof x.subLineHeight !== 'number' || !isFinite(x.subLineHeight) || x.subLineHeight < 0.8 || x.subLineHeight > 3)) return false;
+        if (x.subBold !== undefined && typeof x.subBold !== 'boolean') return false;
+        if (x.subAlign !== undefined && ['left', 'center', 'right'].indexOf(x.subAlign) < 0) return false;
         for (const b of ['muted', 'solo', 'afv', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled']) {
           if (x[b] !== undefined && typeof x[b] !== 'boolean') return false;
         }
@@ -1251,6 +1256,14 @@ window.__ModuleLoader__.load({
           titleBold: isTitle ? !!src.titleBold : false,
           titleAlign: isTitle ? (src.titleAlign || '') : '',
           titleLineHeight: isTitle ? src.titleLineHeight : undefined,
+          subFontFamily: isTitle ? (src.subFontFamily || '') : '',
+          subFontSize: isTitle ? src.subFontSize : undefined,
+          subColor: isTitle ? (src.subColor || '') : '',
+          subStroke: isTitle ? src.subStroke : undefined,
+          subStrokeColor: isTitle ? (src.subStrokeColor || '') : '',
+          subBold: isTitle && typeof src.subBold === 'boolean' ? src.subBold : undefined,
+          subAlign: isTitle ? (src.subAlign || '') : '',
+          subLineHeight: isTitle ? src.subLineHeight : undefined,
           volume: outVol,
           muted,
           mediaKind: base ? base.mediaKind || '' : '',
@@ -1308,6 +1321,14 @@ window.__ModuleLoader__.load({
             titleBold: src && src.kind === 'TITLE' ? !!src.titleBold : false,
             titleAlign: src && src.kind === 'TITLE' ? (src.titleAlign || '') : '',
             titleLineHeight: src && src.kind === 'TITLE' ? src.titleLineHeight : undefined,
+            subFontFamily: src && src.kind === 'TITLE' ? (src.subFontFamily || '') : '',
+            subFontSize: src && src.kind === 'TITLE' ? src.subFontSize : undefined,
+            subColor: src && src.kind === 'TITLE' ? (src.subColor || '') : '',
+            subStroke: src && src.kind === 'TITLE' ? src.subStroke : undefined,
+            subStrokeColor: src && src.kind === 'TITLE' ? (src.subStrokeColor || '') : '',
+            subBold: src && src.kind === 'TITLE' && typeof src.subBold === 'boolean' ? src.subBold : undefined,
+            subAlign: src && src.kind === 'TITLE' ? (src.subAlign || '') : '',
+            subLineHeight: src && src.kind === 'TITLE' ? src.subLineHeight : undefined,
             url: src ? (src.mediaUrl || '') : '',
             mediaTime: src ? (src.mediaTime || 0) : 0,
             mediaPlaying: src ? !!src.mediaPlaying : false,
@@ -1346,6 +1367,14 @@ window.__ModuleLoader__.load({
             titleBold: src && src.kind === 'TITLE' ? !!src.titleBold : false,
             titleAlign: src && src.kind === 'TITLE' ? (src.titleAlign || '') : '',
             titleLineHeight: src && src.kind === 'TITLE' ? src.titleLineHeight : undefined,
+            subFontFamily: src && src.kind === 'TITLE' ? (src.subFontFamily || '') : '',
+            subFontSize: src && src.kind === 'TITLE' ? src.subFontSize : undefined,
+            subColor: src && src.kind === 'TITLE' ? (src.subColor || '') : '',
+            subStroke: src && src.kind === 'TITLE' ? src.subStroke : undefined,
+            subStrokeColor: src && src.kind === 'TITLE' ? (src.subStrokeColor || '') : '',
+            subBold: src && src.kind === 'TITLE' && typeof src.subBold === 'boolean' ? src.subBold : undefined,
+            subAlign: src && src.kind === 'TITLE' ? (src.subAlign || '') : '',
+            subLineHeight: src && src.kind === 'TITLE' ? src.subLineHeight : undefined,
             url: src ? (src.mediaUrl || '') : '', mediaTime: src ? (src.mediaTime || 0) : 0,
             mediaPlaying: src ? !!src.mediaPlaying : false, mediaLoop: src ? !!src.mediaLoop : false, z: ch.id,
             transformScale: src && typeof src.transformScale === 'number' ? src.transformScale : 1,
@@ -1730,6 +1759,9 @@ window.__ModuleLoader__.load({
             src.titleStroke = 2; src.titleStrokeColor = 'rgba(0,0,0,.75)';
             src.titleBg = '#000000'; src.titleBgOpacity = 66;
             src.titleBold = true; src.titleAlign = 'center'; src.titleLineHeight = 1.25;
+            src.subFontFamily = ''; src.subFontSize = 34; src.subColor = '#ffffff';
+            src.subStroke = 2; src.subStrokeColor = 'rgba(0,0,0,.75)';
+            src.subBold = true; src.subAlign = 'center'; src.subLineHeight = 1.25;
           }
           return list.concat([src]);
         });
@@ -2898,6 +2930,35 @@ window.__ModuleLoader__.load({
                   onChange: (e) => patchSource(settingsSource.id, { titleAlign: e.target.value }) },
                   h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('titleAlign')), h('option', { value: 'right' }, t('cropR')))) : null,
               settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleLineHeight', t('titleLineHeight'), 0.8, 3, 0.05, 1.25, 2) : null,
+              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
+              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-set-title' }, t('subStyle')) : null,
+              settingsSource.kind === 'TITLE' ? h('small', null, t('subStyleHint')) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('subFontFamily')),
+                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.subFontFamily || '', placeholder: 'inherit',
+                  'aria-label': t('subFontFamily'), onChange: (e) => patchSource(settingsSource.id, { subFontFamily: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'subFontSize', t('subFontSize'), 8, 200, 1,
+                (typeof settingsSource.titleFontSize === 'number' ? settingsSource.titleFontSize : 34), 0) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('subColor')),
+                h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.subColor || '') ? settingsSource.subColor : '#ffffff',
+                  'aria-label': t('subColor'), onChange: (e) => patchSource(settingsSource.id, { subColor: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'subStroke', t('subStroke'), 0, 20, 0.5, 2, 1) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('subStrokeColor')),
+                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.subStrokeColor || '', placeholder: 'rgba(0,0,0,.75)',
+                  'aria-label': t('subStrokeColor'), onChange: (e) => patchSource(settingsSource.id, { subStrokeColor: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('input', { type: 'checkbox', checked: settingsSource.subBold === undefined ? !!settingsSource.titleBold : !!settingsSource.subBold,
+                  onChange: (e) => patchSource(settingsSource.id, { subBold: e.target.checked }) }),
+                h('span', null, t('subBold'))) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('subAlign')),
+                h('select', { className: 'vd-select', value: settingsSource.subAlign || settingsSource.titleAlign || 'center', 'aria-label': t('subAlign'),
+                  onChange: (e) => patchSource(settingsSource.id, { subAlign: e.target.value }) },
+                  h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('subAlign')), h('option', { value: 'right' }, t('cropR')))) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'subLineHeight', t('subLineHeight'), 0.8, 3, 0.05,
+                (typeof settingsSource.titleLineHeight === 'number' ? settingsSource.titleLineHeight : 1.25), 2) : null,
               settingsSource.kind !== 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
               settingsSource.kind !== 'TITLE' ? h('label', { className: 'vd-set-row' },
                 h('input', { type: 'checkbox', checked: !!settingsSource.autoPlay, onChange: (e) => patchSource(settingsSource.id, { autoPlay: e.target.checked }) }),
