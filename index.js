@@ -8,6 +8,8 @@
  *   - Client 请求 "/open" 时，Host 用 Edge 的 --app 模式 + --window-position 把
  *     输出页作为独立无边框窗口精确放到扩展屏（多显示器环境下自动选非主屏）；
  *   - 输出页支持 CUT/AUTO 转场动画、叠加层（下三分之一）、节目音量指示；
+ *   - 专用画面引擎：系统浏览器缺失时，按需下载 Chrome for Testing 作为兜底，
+ *     使输出窗口不依赖系统预装浏览器（deepin/UOS 等环境）；
  *   - 后台运行：面板(React)卸载后 Host 接管视频进度/列表播放/图片轮播，
  *     持续把节目状态推到输出页；面板重挂时通过 /automation/sync 拉回权威状态。
  *   - 本地图片/视频：本地使用，优先用文件原始磁盘路径——Client 通过 DSH 暴露的
@@ -18,9 +20,10 @@
  */
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, statSync, createReadStream, createWriteStream } from 'node:fs';
-import { join, extname, basename } from 'node:path';
-import { tmpdir, platform } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, statSync, createReadStream, createWriteStream, renameSync, rmSync, readdirSync, promises as fsp } from 'node:fs';
+import { join, extname, basename, resolve, sep } from 'node:path';
+import { tmpdir, platform, homedir } from 'node:os';
+import https from 'node:https';
 
 const PORT = 18760;
 const HOST = '127.0.0.1';
@@ -525,44 +528,49 @@ function outputUserDataDir() {
 /**
  * 关闭输出窗口：杀掉所有使用输出专用 user-data-dir 的浏览器进程。
  */
+function rendererUserDataDir() {
+  return join(IS_WIN ? (process.env.TEMP || tmpdir()) : tmpdir(), 'vmix-director-output-renderer');
+}
 function closeOutputWindow() {
-  const dir = outputUserDataDir();
-  try {
-    if (IS_WIN) {
-      const ps = [
-        "$p='" + dir.replace(/'/g, "''") + "';",
-        "Get-CimInstance Win32_Process -Filter \"name='msedge.exe'\" |",
-        "  Where-Object { $_.CommandLine -like ('*' + $p + '*') } |",
-        "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };",
-        "'ok'",
-      ].join('');
-      execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 8000 });
-      return { ok: true };
-    }
-    // macOS / Linux：按 user-data-dir 匹配并结束输出窗口浏览器进程。
-    // pkill -f 的 pattern 是 POSIX ERE，路径里的 . + [ ] ( ) 等是元字符，必须转义成字面量，
-    // 否则会漏杀目标进程或误杀无关进程；无匹配进程时 pkill 退出码为 1，属正常空操作。
-    const pattern = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const dirs = [outputUserDataDir(), rendererUserDataDir()];
+  let failed = null;
+  for (const dir of dirs) {
     try {
-      execFileSync('pkill', ['-f', pattern], { encoding: 'utf8', timeout: 8000 });
-    } catch (e) {
-      if (e && e.status === 1) return { ok: true }; // 没有旧窗口进程可关，视为成功
-      throw e;
-    }
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: String(err && err.message || err) };
+      if (IS_WIN) {
+        // 按命令行里的 user-data-dir 匹配，不限制进程名：Edge 和专用引擎都能清理。
+        // 路径来自 TEMP 环境变量，先做单引号转义防止 PS 注入。
+        const ps = [
+          "$p='" + dir.replace(/'/g, "''") + "';",
+          "Get-CimInstance Win32_Process |",
+          "  Where-Object { $_.CommandLine -like ('*' + $p + '*') } |",
+          "  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue };",
+          "'ok'",
+        ].join('');
+        execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 8000 });
+        continue;
+      }
+      // macOS / Linux：按 user-data-dir 匹配并结束输出窗口进程。
+      // pkill -f 的 pattern 是 POSIX ERE，路径里的 . + [ ] ( ) 等是元字符，必须转义。
+      const pattern = dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      try {
+        execFileSync('pkill', ['-f', pattern], { encoding: 'utf8', timeout: 8000 });
+      } catch (e) {
+        if (e && e.status === 1) continue; // 没有旧窗口进程可关，视为成功
+        throw e;
+      }
+    } catch (err) { failed = String(err && err.message || err); }
   }
+  return failed ? { ok: false, error: failed } : { ok: true };
 }
 
-/**
- * 用 Edge 应用模式打开输出页，并把它放到扩展屏。
- * @param {string} url 输出页完整 URL（含 lang 参数）
- * @returns {{ok:boolean, target?:string, error?:string}}
- */
 function openOutputWindow(url) {
-  const edge = findEdge();
-  if (!edge) return { ok: false, error: 'edge-not-found' };
+  let edge = findEdge(), usingRenderer = false;
+  if (!edge) {
+    // 系统浏览器找不到：尝试已安装的专用画面引擎（--version 活性探测）。
+    const r = findRenderer();
+    if (r) { edge = r; usingRenderer = true; }
+    else return { ok: false, error: 'browser-not-found', needRenderer: true, rendererError: rendererLastError };
+  }
   // 先清理旧的输出进程：Edge 单实例机制会把新启动命令转发给仍在运行的旧实例，
   // 导致 --kiosk 等新参数不生效（旧窗口仍是普通全屏、可退出、有右键菜单）。
   closeOutputWindow();
@@ -584,7 +592,7 @@ function openOutputWindow(url) {
   const wayland = !IS_WIN && platform() !== 'darwin' && (
     /wayland/i.test(process.env.XDG_SESSION_TYPE || '') || !!process.env.WAYLAND_DISPLAY
   );
-  const userDataDir = outputUserDataDir();
+  const userDataDir = usingRenderer ? rendererUserDataDir() : outputUserDataDir();
   const args = [
     '--user-data-dir=' + userDataDir,
     // 信息亭(kiosk)模式：真正锁定全屏，无法用 Esc/F11 退出，无地址栏、无浏览器菜单。
@@ -601,6 +609,12 @@ function openOutputWindow(url) {
     // 允许网页自动播放有声视频：这样输出页的 <video> 不必强制 muted，声音可跟随节目混音台。
     '--autoplay-policy=no-user-gesture-required',
   ];
+  if (usingRenderer) {
+    // Linux 上 Chrome for Testing 解压后 chrome-sandbox 的 SUID 位丢失，deepin 必需 --no-sandbox。
+    if (!IS_WIN && platform() !== 'darwin') args.push('--no-sandbox');
+    // 减少首启联网等待（国内网络下明显加快首帧）。
+    args.push('--disable-background-networking', '--disable-component-update', '--disable-default-apps');
+  }
   try {
     const child = spawn(edge, args, { detached: true, stdio: 'ignore', windowsHide: false });
     child.unref();
@@ -608,10 +622,267 @@ function openOutputWindow(url) {
     // 监听并在窗口尚未确认前记录，至少让 /open 响应带上错误。
     let spawnErr = null;
     child.on('error', (e) => { spawnErr = String(e && e.message || e); });
-    return { ok: true, target, x, y, w, h, wayland, spawnErr };
+    return { ok: true, target, x, y, w, h, wayland, spawnErr, usingRenderer };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
+}
+
+
+// ============================================================================
+// 专用画面引擎（Chrome for Testing）——系统浏览器缺失时的兜底
+// ----------------------------------------------------------------------------
+// 策略：系统浏览器优先（findEdge 已覆盖 deepin-browser / x-www-browser / XDG），
+// 只有找不到任何系统浏览器、且用户主动安装过专用引擎时，才用它打开输出页。
+// 引擎按需从国内镜像下载到 os.homedir()/.cache（不放 tmp，避免被系统清理），
+// 解压后做 --version 活性探测；下载全程异步流式，绝不阻塞 HTTP/SSE。
+// ============================================================================
+const CFT_VERSION = '158.0.8127.107';
+const CFT_BASES = [
+  process.env.DSH_VMIX_RENDERER_BASE_URL,
+  'https://cdn.npmmirror.com/binaries/chrome-for-testing',
+  'https://storage.googleapis.com/chrome-for-testing-public',
+].filter(Boolean);
+const RENDERER_ROOT = join(homedir(), '.cache', 'vmix-director-renderer');
+let rendererStatus = { status: 'idle', progress: 0, bytes: 0, total: 0, error: '', binary: '', hasPart: false };
+let rendererJob = null;
+let rendererGeneration = 0; // 每次 install/cancel 递增，使旧 flow 立即失效
+let rendererLastError = '';
+
+function renderLog(...a) { console.log('[vmix-renderer]', ...a); }
+function rendererPlatform() {
+  const os = platform(), arch = process.arch;
+  if (os === 'win32') {
+    if (arch === 'ia32') return { seg: 'win32', zip: 'chrome-win32.zip', dir: 'chrome-win32', exe: 'chrome.exe' };
+    return { seg: 'win64', zip: 'chrome-win64.zip', dir: 'chrome-win64', exe: 'chrome.exe' };
+  }
+  if (os === 'darwin') {
+    const seg = arch === 'arm64' ? 'mac-arm64' : 'mac-x64';
+    // 官方 zip/dir 名都带 chrome- 前缀（审查 P0-2：原写法缺前缀导致 404）。
+    return { seg, zip: 'chrome-' + seg + '.zip', dir: 'chrome-' + seg,
+             exe: 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing' };
+  }
+  if (arch === 'x64') return { seg: 'linux64', zip: 'chrome-linux64.zip', dir: 'chrome-linux64', exe: 'chrome' };
+  return null;
+}
+function rendererVerDir() {
+  const i = rendererPlatform();
+  return i ? join(RENDERER_ROOT, i.seg, CFT_VERSION) : '';
+}
+function rendererBinaryPath() {
+  const i = rendererPlatform(), d = rendererVerDir();
+  if (!i || !d) return null;
+  try {
+    const meta = JSON.parse(readFileSync(join(d, '.ready.json'), 'utf8'));
+    if (meta.version !== CFT_VERSION || !meta.binary) return null;
+    const p = resolve(d, meta.binary);
+    if (!p.startsWith(resolve(d) + sep) || !existsSync(p)) return null;
+    return p;
+  } catch (_) { return null; }
+}
+/** 活性探测：existsSync 不代表能启动（Linux 缺库时 spawn 秒退），必须用 --version 验证。 */
+function findRenderer() {
+  const bin = rendererBinaryPath();
+  if (!bin) return null;
+  try {
+    // 降到 1.5s，避免缺库时同步阻塞 HTTP/SSE 事件循环过久（审查 P2-3）。
+    const r = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'pipe'] });
+    if (!/Chrome|Chromium/i.test(r)) { rendererLastError = String(r).slice(0, 300); return null; }
+    rendererLastError = '';
+    return bin;
+  } catch (e) {
+    rendererLastError = String((e && e.stderr) || (e && e.message) || e).slice(0, 500);
+    return null;
+  }
+}
+function rendererPublicStatus() {
+  const i = rendererPlatform(), d = rendererVerDir();
+  const hasPart = !!(d && existsSync(join(d, '.chrome.zip.part')));
+  const bin = rendererBinaryPath();
+  // 不再下发 token（审查 P1-4）：鉴权只依赖 Origin 白名单。
+  return Object.assign({}, rendererStatus, {
+    hasPart, installed: !!bin, version: CFT_VERSION,
+    platform: i ? i.seg : 'unsupported', supported: !!i,
+    binary: bin || '', lastError: rendererLastError,
+  });
+}
+/** Origin 白名单：受信任第一方=dsh-app://面板 / 本机 HTTP / 面板 opaque(null) 非跨站。 */
+function isTrustedOrigin(req) {
+  const h = req.headers || {};
+  const origin = h.origin;
+  if (!origin) return true; // curl/脚本等本机非浏览器请求，按威胁模型允许
+  if (/^dsh-app:\/\//i.test(origin)) return true;
+  if (origin === 'null') return h['sec-fetch-site'] !== 'cross-site';
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.replace(/^\[|\]$/g, ''); // 去 IPv6 方括号（审查 P2-b）
+    if (host === '127.0.0.1' || host === 'localhost' || host === '::1') return true;
+  } catch (_) {}
+  return false;
+}
+function trustedRendererReq(req) { return isTrustedOrigin(req); }
+function runCmd(cmd, args) {
+  return new Promise((resolve) => {
+    try {
+      const cp = spawn(cmd, args, { stdio: 'ignore', windowsHide: true });
+      cp.on('error', () => resolve(false));
+      cp.on('close', (code) => resolve(code === 0));
+    } catch (_) { resolve(false); }
+  });
+}
+function downloadOne(url, part, myJob) {
+  return new Promise((resolve) => {
+    let done = false, ws = null, resRef = null;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      try { if (resRef) resRef.destroy(); } catch (_) {}
+      try { if (ws) ws.destroy(); } catch (_) {}
+      resolve(ok);
+    };
+    const cancelled = () => myJob.cancelled || myJob.generation !== rendererGeneration;
+    const existing = existsSync(part) ? statSync(part).size : 0;
+    const req = https.get(url, existing > 0 ? { headers: { Range: 'bytes=' + existing + '-' } } : {}, (res) => {
+      resRef = res;
+      if (res.statusCode === 416) { finish(true); return; }
+      if (res.statusCode !== 200 && res.statusCode !== 206) {
+        renderLog('http', res.statusCode, url); res.resume(); finish(false); return;
+      }
+      const append = res.statusCode === 206;
+      if (!cancelled()) { // 审查 P2-a：cancel/new install 后旧响应不得改写进度数字
+        rendererStatus.total = existing + Number(res.headers['content-length'] || 0);
+        rendererStatus.bytes = append ? existing : 0;
+      }
+      res.on('data', (c) => {
+        if (cancelled()) { finish(false); return; }
+        rendererStatus.bytes += c.length;
+        rendererStatus.progress = rendererStatus.total ? Math.min(99, Math.floor(rendererStatus.bytes / rendererStatus.total * 100)) : 0;
+      });
+      ws = createWriteStream(part, { flags: append ? 'a' : 'w' });
+      res.pipe(ws);
+      ws.on('finish', () => finish(true));
+      ws.on('error', () => finish(false));
+      res.on('error', () => finish(false));
+    });
+    myJob.req = req; // 只写自己的 job，避免 cancel 错对象（审查 P1-1）
+    req.on('error', (e) => { renderLog('net', e && e.message); finish(false); });
+    req.setTimeout(30000, () => { req.destroy(); finish(false); });
+  });
+}
+async function installRendererFlow(myJob) {
+  const myGen = myJob.generation;
+  const cancelled = () => myJob.cancelled || myGen !== rendererGeneration;
+  const i = rendererPlatform(), d = rendererVerDir();
+  if (!i) { rendererStatus.status = 'error'; rendererStatus.error = 'unsupported-platform'; rendererJob = null; return; }
+  mkdirSync(d, { recursive: true });
+  const part = join(d, '.chrome.zip.part');
+  // 磁盘空间预检（至少 1.5GB 可用）。
+  try {
+    const fsInfo = await fsp.statfs(d);
+    if (fsInfo.bavail * fsInfo.bsize < 1.5 * 1024 * 1024 * 1024) {
+      rendererStatus.status = 'error'; rendererStatus.error = 'disk-full'; rendererJob = null; return;
+    }
+  } catch (_) { /* 预检失败不阻断 */ }
+  let downloaded = false;
+  for (const base of CFT_BASES) {
+    if (cancelled()) break;
+    const url = base + '/' + CFT_VERSION + '/' + i.seg + '/' + i.zip;
+    renderLog('download', url);
+    if (await downloadOne(url, part, myJob)) { downloaded = true; break; }
+  }
+  if (cancelled()) return;
+  if (!downloaded) { rendererStatus.status = 'error'; rendererStatus.error = 'download-failed'; rendererJob = null; return; }
+  rendererStatus.status = 'extracting'; rendererStatus.progress = 100;
+  const tmp = join(d, '.unpack-' + Date.now());
+  mkdirSync(tmp, { recursive: true });
+  let ok = false;
+  const os = platform();
+  if (os === 'win32') {
+    ok = await runCmd('tar', ['-xf', part, '-C', tmp]);
+    if (!ok) ok = await runCmd('powershell', ['-NoProfile', '-Command', 'Expand-Archive', '-LiteralPath', part, '-DestinationPath', tmp, '-Force']);
+  } else {
+    ok = await runCmd('unzip', ['-q', '-o', part, '-d', tmp]);
+    if (!ok) ok = await runCmd('python3', ['-m', 'zipfile', '-e', part, tmp]);
+  }
+  if (cancelled()) { try { rmSync(tmp, { recursive: true, force: true }); } catch (_) {} return; }
+  let published = false;
+  if (ok) {
+    const srcDir = join(tmp, i.dir), finalDir = join(d, i.dir), oldDir = join(d, '.old-' + Date.now());
+    const bin = resolve(srcDir, i.exe);
+    if (bin.startsWith(resolve(srcDir) + sep) && existsSync(bin)) {
+      try {
+        // 原子发布：先把旧目录改名，新目录就位成功后再删旧目录；失败则回滚（审查 P1-B）。
+        let movedOld = false;
+        if (existsSync(finalDir)) { renameSync(finalDir, oldDir); movedOld = true; }
+        try {
+          renameSync(srcDir, finalDir);
+          writeFileSync(join(d, '.ready.json'), JSON.stringify({
+            version: CFT_VERSION, binary: join(i.dir, i.exe), platform: i.seg, installedAt: Date.now(),
+          }));
+          published = true;
+          if (movedOld) { try { rmSync(oldDir, { recursive: true, force: true }); } catch (_) {} }
+          ok = true;
+        } catch (e) {
+          // 无条件尝试回滚：不再依赖 !existsSync(finalDir)。若新目录已就位但 .ready.json
+          // 写入失败，先移走半新目录再恢复旧版；回滚失败则保留 .old-* 供人工恢复。
+          if (movedOld) {
+            try {
+              if (existsSync(finalDir)) rmSync(finalDir, { recursive: true, force: true });
+              renameSync(oldDir, finalDir);
+            } catch (re) { renderLog('rollback-failed', re && re.message); }
+          }
+          renderLog('publish', e && e.message); ok = false;
+        }
+      } catch (e) {
+        // 连改名旧目录都失败时旧版仍在 finalDir，无需回滚。
+        renderLog('publish', e && e.message); ok = false;
+      }
+    } else { ok = false; }
+  }
+  try { rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
+  // 审查 P1-B：只在发布成功后清理 .old-*，失败路径保留可回退的旧版本。
+  if (published) {
+    try { for (const n of readdirSync(d)) if (n.indexOf('.old-') === 0) rmSync(join(d, n), { recursive: true, force: true }); } catch (_) {}
+  }
+  if (cancelled()) return;
+  if (ok) {
+    try { rmSync(part, { force: true }); } catch (_) {}
+    rendererStatus.status = 'ready'; rendererStatus.progress = 100; rendererStatus.error = '';
+    renderLog('ready', rendererBinaryPath());
+  } else {
+    rendererStatus.status = 'error'; rendererStatus.error = 'extract-failed';
+  }
+  rendererJob = null;
+}
+function installRenderer() {
+  const st = rendererStatus.status;
+  if (st === 'downloading' || st === 'extracting') return { ok: true, status: st };
+  if (rendererBinaryPath()) { rendererStatus.status = 'ready'; return { ok: true, status: 'ready' }; }
+  if (!rendererPlatform()) {
+    rendererStatus = { status: 'error', progress: 0, bytes: 0, total: 0, error: 'unsupported-platform', binary: '', hasPart: false };
+    return { ok: false, error: 'unsupported-platform' };
+  }
+  const gen = ++rendererGeneration;
+  rendererJob = { cancelled: false, generation: gen, req: null };
+  rendererStatus = { status: 'downloading', progress: 0, bytes: 0, total: 0, error: '', binary: '', hasPart: false };
+  installRendererFlow(rendererJob).catch((e) => {
+    if (rendererJob && rendererJob.generation === gen) {
+      rendererStatus.status = 'error'; rendererStatus.error = String(e && e.message || e); rendererJob = null;
+    }
+  });
+  return { ok: true, status: 'downloading' };
+}
+function cancelRendererInstall() {
+  // 递增 generation 使所有旧 flow（含下载/解压阶段）的所有检查点立即失效（审查 P1-1/2）。
+  rendererGeneration++;
+  if (rendererJob) {
+    rendererJob.cancelled = true;
+    try { if (rendererJob.req) rendererJob.req.destroy(); } catch (_) {}
+    rendererJob = null;
+  }
+  // 审查 P2-c：清空数值字段，避免残留进度显示在空闲状态。
+  rendererStatus = { status: 'idle', progress: 0, bytes: 0, total: 0, error: '', binary: '', hasPart: false };
+  return { ok: true };
 }
 
 export function apply(ctx) {
@@ -897,22 +1168,16 @@ export function apply(ctx) {
     const h = req.headers || {};
     const origin = h.origin;
     if (!origin) return null; // 同源请求/curl 不需要 ACAO
-    // DSH 面板运行在自定义协议 dsh-app://app，向本机 HTTP 服务发 fetch 属跨站。
-    // 这是受信任的第一方界面，必须回显其 origin，否则浏览器拦截 fetch。
+    // 只回显受信任第一方：dsh-app:// 面板 / 本机 HTTP(127.0.0.1 / localhost / [::1])。
+    // 审查 P1-A：不再对缺失 Sec-Fetch-Site 的请求无条件回显，避免旧 WebView 下 evil.com 读到 /state。
     if (/^dsh-app:\/\//i.test(origin)) return origin;
-    // opaque origin（部分 WebView 以 null 承载面板）。
-    if (origin === 'null') return origin;
-    const crossSite = h['sec-fetch-site'] === 'cross-site';
-    if (crossSite) {
-      // 真正的外部站点(evil.com)拒绝；本机跨端口请求仍属 same-site，不会走到这里。
-      try {
-        const u = new URL(origin);
-        if (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1') return origin;
-      } catch (_) { /* ignore */ }
-      return null;
-    }
-    // 非跨站(same-origin/same-site)：回显以支持 WebView 面板的各种承载 origin。
-    return origin;
+    try {
+      const u = new URL(origin);
+      const host = u.hostname.replace(/^\[|\]$/g, ''); // 去 IPv6 方括号（审查 P2-b）
+      if ((u.protocol === 'http:' || u.protocol === 'https:') &&
+          (host === '127.0.0.1' || host === 'localhost' || host === '::1')) return origin;
+    } catch (_) { /* ignore */ }
+    return null;
   }
 
   const server = http.createServer((req, res) => {
@@ -947,6 +1212,22 @@ export function apply(ctx) {
       req.on('close', drop);
       req.on('error', drop);
       return;
+    }
+    if (url.pathname === '/renderer/status' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(rendererPublicStatus())); return;
+    }
+    if (url.pathname === '/renderer/install' && req.method === 'POST') {
+      if (!trustedRendererReq(req)) { res.writeHead(403); res.end(); return; }
+      const r = installRenderer();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(r)); return;
+    }
+    if (url.pathname === '/renderer/cancel' && req.method === 'POST') {
+      if (!trustedRendererReq(req)) { res.writeHead(403); res.end(); return; }
+      const r = cancelRendererInstall();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(r)); return;
     }
     if (url.pathname === '/open' && req.method === 'POST') {
       const lang = url.searchParams.get('lang') || 'zh';
