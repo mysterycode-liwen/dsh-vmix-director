@@ -24,8 +24,9 @@
 
 ```bash
 # 从 npm 安装（推荐；1.0.0 存在启动问题，扩展屏输出跨 Windows/macOS/Linux 兼容需 1.1.2 及以上，
-# 列表播放切换完全替换/不残留旧画面需 1.1.4 及以上，导播台后台保持运行需 1.1.5 及以上，deepin/Linux 浏览器自动查找与 Wayland 提示需 1.1.6 及以上）
-plugin_manager install_bundle dsh-vmix-director@1.1.6
+# 列表播放切换完全替换/不残留旧画面需 1.1.4 及以上，导播台后台保持运行需 1.1.5 及以上，deepin/Linux 浏览器自动查找与 Wayland 提示需 1.1.6 及以上，
+# 不依赖系统浏览器（内置专用画面引擎、一键下载）及安全性加固需 1.1.7 及以上）
+plugin_manager install_bundle dsh-vmix-director@1.1.7
 
 # 以源码目录方式安装（开发 / 本地）
 plugin_manager install_bundle <本目录路径>
