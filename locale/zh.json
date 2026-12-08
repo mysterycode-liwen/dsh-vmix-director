@@ -166,5 +166,17 @@
   "muteAll": "全部静音",
   "clearSolo": "清除 Solo",
   "outputOpenErrorDetail": "打开失败：{err}。若自动检测不到浏览器，可在 Host 环境设置 DSH_VMIX_BROWSER 指向浏览器可执行文件后重试。",
-  "waylandWarn": "检测到 Wayland 会话：Chromium 系浏览器在 Wayland 下无法把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。"
+  "waylandWarn": "检测到 Wayland 会话：未能把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。",
+  "secondaryManualWarn": "已走 Xwayland，但未能自动获取扩展屏位置：窗口可能留在主屏。请设置环境变量 DSH_VMIX_TARGET_GEO=x,y,w,h 指定副屏坐标后重试。",
+  "rendererNeedInstall": "未检测到可用浏览器（常见于 deepin/UOS 等系统）。可一键安装专用画面引擎（约 200MB），安装后输出窗口不再依赖系统浏览器。",
+  "rendererInstall": "安装专用画面引擎",
+  "rendererCancel": "取消安装",
+  "rendererRetry": "重试打开输出",
+  "rendererStarting": "正在启动下载…",
+  "rendererDownloading": "正在下载引擎…",
+  "rendererExtracting": "正在解压安装…",
+  "rendererReady": "引擎已就绪，正在打开输出…",
+  "rendererInstallFailed": "引擎安装失败：{err}",
+  "rendererProgress": "已下载 {pct}%（{mb} MB）",
+  "rendererUnsupported": "当前系统/架构暂不支持专用引擎。"
 }
