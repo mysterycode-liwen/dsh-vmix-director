@@ -166,5 +166,17 @@
   "muteAll": "Mute all",
   "clearSolo": "Clear solo",
   "outputOpenErrorDetail": "Failed to open: {err}. If no browser was detected, set DSH_VMIX_BROWSER on the Host to your browser executable and retry.",
-  "waylandWarn": "Wayland session detected: Chromium-based browsers cannot position the output window on a second display under Wayland. Please log in with an X11 session (or disable Wayland) and retry."
+  "waylandWarn": "Wayland session detected: could not position the output window on the extended display. Please log in with an X11 session (or disable Wayland) and retry.",
+  "secondaryManualWarn": "Running through Xwayland but the extended display geometry could not be detected: the window may stay on the primary screen. Set DSH_VMIX_TARGET_GEO=x,y,w,h on the Host and retry.",
+  "rendererNeedInstall": "No usable browser detected (common on deepin/UOS). Install the dedicated renderer (~200 MB) so the output window no longer depends on a system browser.",
+  "rendererInstall": "Install renderer",
+  "rendererCancel": "Cancel install",
+  "rendererRetry": "Retry opening output",
+  "rendererStarting": "Starting download…",
+  "rendererDownloading": "Downloading renderer…",
+  "rendererExtracting": "Extracting and installing…",
+  "rendererReady": "Renderer ready, opening output…",
+  "rendererInstallFailed": "Renderer install failed: {err}",
+  "rendererProgress": "Downloaded {pct}% ({mb} MB)",
+  "rendererUnsupported": "Dedicated renderer is not available for this OS/architecture."
 }
