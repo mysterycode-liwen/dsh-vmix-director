@@ -25,8 +25,9 @@
 ```bash
 # 从 npm 安装（推荐；1.0.0 存在启动问题，扩展屏输出跨 Windows/macOS/Linux 兼容需 1.1.2 及以上，
 # 列表播放切换完全替换/不残留旧画面需 1.1.4 及以上，导播台后台保持运行需 1.1.5 及以上，deepin/Linux 浏览器自动查找与 Wayland 提示需 1.1.6 及以上，
-# 不依赖系统浏览器（内置专用画面引擎、一键下载）及安全性加固需 1.1.7 及以上）
-plugin_manager install_bundle dsh-vmix-director@1.1.7
+# 不依赖系统浏览器（内置专用画面引擎、一键下载）及安全性加固需 1.1.7 及以上，
+# deepin/Wayland 强制定位到扩展屏（wlr-randr 探测 + 环境变量覆盖 + Xwayland 回读校验）需 1.1.8 及以上）
+plugin_manager install_bundle dsh-vmix-director@1.1.8
 
 # 以源码目录方式安装（开发 / 本地）
 plugin_manager install_bundle <本目录路径>
@@ -46,11 +47,13 @@ Bundle 包名 `dsh-vmix-director`，行 id `vmix-director`。安装后按界面�
 
 ## 输出窗口
 
-点击面板中的「输出到扩展屏」，Host 会用 Chromium 系浏览器启动一个 kiosk 窗口，自动放到第二块显示器（默认全屏）。若只有一块显示器，则回退到主屏。输出窗口右下角「全屏」按钮可切换全屏。
+点击面板中的「输出到扩展屏」（位于「转场效果」上方），Host 会用 Chromium 系浏览器启动一个 kiosk 窗口，并**强制放到第二块显示器**（默认全屏）。X11/Xwayland 下启动后还会回读校验窗口位置，确保真的落在扩展屏而不被窗口管理器拉回主屏，并在必要时自动重新全屏。若只有一块显示器，则回退到主屏。输出窗口右下角「全屏」按钮可切换全屏。
 
 > 输出窗口依赖本机已安装 Chromium 系浏览器（Microsoft Edge / Chrome / Chromium / deepin 自带浏览器等）。Host 会自动探测；若探测不到，可在 Host 进程环境设置 `DSH_VMIX_BROWSER` 指向浏览器可执行文件（绝对路径或命令名）后重试。
 >
-> **Wayland 注意**：Chromium 系浏览器在 Wayland 会话下无法把窗口定位到扩展屏。请使用 X11 会话登录（或在设置中关闭 Wayland）后再使用扩展输出。
+> **Wayland / deepin 注意**：原生 Wayland 会话下 Chromium 系浏览器会忽略窗口定位参数。插件会自动探测 Xwayland：若存在（多数 deepin/UOS 桌面具备），则让浏览器以 Xwayland 客户端方式启动（`--ozone-platform=x11`），从而可用 `xdotool` / `wmctrl` 精确定位到扩展屏，并在恢复全屏后回读校验窗口确实落在扩展屏（容差 32px）。Wayland 下 `xrandr` 常只报一个虚拟屏，插件会再用 `wlr-randr --json` 读取真实扩展屏几何，确保定位目标成立。部分窗口管理器（kwin/mutter）对 kiosk 全屏窗口的 `--window-position` 支持不佳，插件会在启动后主动把窗口移到扩展屏并校验，确保落在正确的显示器上。
+>
+> **仍定位不到扩展屏时**：可在 Host 进程环境设置 `DSH_VMIX_TARGET_GEO=x,y,w,h` 手动指定扩展屏的坐标和尺寸（例如副屏为 1920×1080 且位于主屏右侧：`DSH_VMIX_TARGET_GEO=1920,0,1920,1080`），插件会强制据此定位窗口。若你的环境既无 Xwayland 也无 X11 工具，请在登录界面切换到 X11 会话后再使用扩展输出。
 
 ## 许可
 
