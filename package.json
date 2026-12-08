@@ -1,6 +1,6 @@
 {
   "name": "dsh-vmix-director",
-  "version": "1.1.13",
+  "version": "1.1.14",
   "private": true,
   "type": "module",
   "description": "vMix 风格的模拟导播切换台：节目/预览总线、可管理输入源、CUT/AUTO 转场（5 种效果）、音频混音台、叠加层字幕、键盘快捷键，以及自动定位到扩展屏的节目输出窗口。纯本地 UI 模拟，不解码真实视频。",
