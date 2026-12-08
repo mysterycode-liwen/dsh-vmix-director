@@ -44,6 +44,7 @@ window.__ModuleLoader__.load({
       masterVolume: '主音量', masterMute: '主静音', afv: '音频跟随视频', vu: '电平', db: '分贝', muteAll: '全部静音', clearSolo: '清除 Solo',
       // 字幕源文字
       overlayTitle: '标题文字', overlaySubtitle: '副标题文字',
+      titleStyle: '字幕样式', titleFontFamily: '字体', titleFontSize: '字号', titleColor: '标题颜色', titleStroke: '描边宽度', titleStrokeColor: '描边颜色', titleBg: '背景颜色', titleBgOpacity: '背景不透明度', titleBold: '粗体', titleAlign: '对齐', titleLineHeight: '行距', titlePreview: '预览文字', titleStyleHint: '仅作用于字幕源文字；颜色为 CSS 值（如 #fff、rgba(0,0,0,.6)）。',
       // 新增：快捷键
       shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=过渡 · 1-9=选预览',
       // 新增：媒体（图片/视频）
@@ -119,6 +120,7 @@ window.__ModuleLoader__.load({
       mixer: 'Audio mixer', volume: 'Volume', mute: 'Mute', solo: 'Solo',
       masterVolume: 'Master volume', masterMute: 'Master mute', afv: 'Audio follow video', vu: 'Level', db: 'dB', muteAll: 'Mute all', clearSolo: 'Clear solo',
       overlayTitle: 'Title text', overlaySubtitle: 'Subtitle text',
+      titleStyle: 'Title style', titleFontFamily: 'Font family', titleFontSize: 'Font size', titleColor: 'Title color', titleStroke: 'Stroke width', titleStrokeColor: 'Stroke color', titleBg: 'Background color', titleBgOpacity: 'Background opacity', titleBold: 'Bold', titleAlign: 'Alignment', titleLineHeight: 'Line height', titlePreview: 'Preview text', titleStyleHint: 'Applies to title-source text only. Colors are CSS values (e.g. #fff, rgba(0,0,0,.6)).',
       shortcuts: 'Shortcuts', shortcutHint: 'Space=CUT · Enter=AUTO · 1-9=preview',
       // Media (image/video)
       media: 'Media', addMedia: 'Image / video', uploadMedia: 'Import file',
@@ -256,6 +258,15 @@ window.__ModuleLoader__.load({
         if (x.mediaTime !== undefined && (typeof x.mediaTime !== 'number' || !isFinite(x.mediaTime) || x.mediaTime < 0)) return false;
         if (x.titleText !== undefined && typeof x.titleText !== 'string') return false;
         if (x.subtitleText !== undefined && typeof x.subtitleText !== 'string') return false;
+        for (const k of ['titleFontFamily', 'titleColor', 'titleStrokeColor', 'titleBg']) {
+          if (x[k] !== undefined && typeof x[k] !== 'string') return false;
+        }
+        if (x.titleFontSize !== undefined && (typeof x.titleFontSize !== 'number' || !isFinite(x.titleFontSize) || x.titleFontSize < 8 || x.titleFontSize > 200)) return false;
+        if (x.titleStroke !== undefined && (typeof x.titleStroke !== 'number' || !isFinite(x.titleStroke) || x.titleStroke < 0 || x.titleStroke > 20)) return false;
+        if (x.titleBgOpacity !== undefined && (typeof x.titleBgOpacity !== 'number' || !isFinite(x.titleBgOpacity) || x.titleBgOpacity < 0 || x.titleBgOpacity > 100)) return false;
+        if (x.titleLineHeight !== undefined && (typeof x.titleLineHeight !== 'number' || !isFinite(x.titleLineHeight) || x.titleLineHeight < 0.8 || x.titleLineHeight > 3)) return false;
+        if (x.titleBold !== undefined && typeof x.titleBold !== 'boolean') return false;
+        if (x.titleAlign !== undefined && ['left', 'center', 'right'].indexOf(x.titleAlign) < 0) return false;
         for (const b of ['muted', 'solo', 'afv', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled']) {
           if (x[b] !== undefined && typeof x[b] !== 'boolean') return false;
         }
@@ -472,6 +483,8 @@ window.__ModuleLoader__.load({
 .vd-title-preview .ttp-s{font-size:11px;font-weight:600;color:#e8e8e8;text-shadow:0 2px 5px rgba(0,0,0,.75)}
 .vd-title-fields{display:flex;flex-direction:column;gap:5px;margin-top:6px}
 .vd-title-fields input{width:100%;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
+.vd-text-input{flex:1;min-width:0;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
+.vd-color-input{width:34px;height:26px;padding:1px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);cursor:pointer}
 /* ===== 列表播放 Playlist ===== */
 .vd-playlist{display:flex;flex-direction:column;gap:6px}
 .vd-pl-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
@@ -713,6 +726,7 @@ window.__ModuleLoader__.load({
       const [rendererState, setRendererState] = useState(null); // {status, progress, bytes, total, error, ...}
       const rendererPollRef = useRef(null);
       const rendererAutoRetryRef = useRef(false);
+      const rendererRetryTimerRef = useRef(null);
       const [outputInfo, setOutputInfo] = useState('');
       const [outputError, setOutputError] = useState(false);
       // 媒体：上传中标记 / 轮播设置
@@ -897,6 +911,11 @@ window.__ModuleLoader__.load({
 
       useEffect(() => () => {
         if (timerRef.current) clearTimeout(timerRef.current);
+        // 修复崩溃：卸载时清理所有长时效定时器，避免闭包持有整个面板 state 累积。
+        if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
+        if (playlistTimerRef.current) { clearTimeout(playlistTimerRef.current); playlistTimerRef.current = null; }
+        if (slideTimerRef.current) { clearInterval(slideTimerRef.current); slideTimerRef.current = null; }
         // 输出窗口是独立 Edge kiosk 进程，不应随面板刷新/卸载而关闭。
         // 只有顶栏「关闭输出」按钮（closeOutput）才真正关闭它；面板重新挂载时
         // 由 /status 恢复 openedRef。这样刷新面板不会中断导播输出。
@@ -1222,6 +1241,16 @@ window.__ModuleLoader__.load({
           overlayEnabled: isTitle,
           overlayTitle: isTitle ? (src.titleText || '') : '',
           overlaySubtitle: isTitle ? (src.subtitleText || '') : '',
+          titleFontFamily: isTitle ? (src.titleFontFamily || '') : '',
+          titleFontSize: isTitle ? src.titleFontSize : undefined,
+          titleColor: isTitle ? (src.titleColor || '') : '',
+          titleStroke: isTitle ? src.titleStroke : undefined,
+          titleStrokeColor: isTitle ? (src.titleStrokeColor || '') : '',
+          titleBg: isTitle ? (src.titleBg || '') : '',
+          titleBgOpacity: isTitle ? src.titleBgOpacity : undefined,
+          titleBold: isTitle ? !!src.titleBold : false,
+          titleAlign: isTitle ? (src.titleAlign || '') : '',
+          titleLineHeight: isTitle ? src.titleLineHeight : undefined,
           volume: outVol,
           muted,
           mediaKind: base ? base.mediaKind || '' : '',
@@ -1269,6 +1298,16 @@ window.__ModuleLoader__.load({
             kind,
             title: src && src.kind === 'TITLE' ? (src.titleText || '') : '',
             subtitle: src && src.kind === 'TITLE' ? (src.subtitleText || '') : '',
+            titleFontFamily: src && src.kind === 'TITLE' ? (src.titleFontFamily || '') : '',
+            titleFontSize: src && src.kind === 'TITLE' ? src.titleFontSize : undefined,
+            titleColor: src && src.kind === 'TITLE' ? (src.titleColor || '') : '',
+            titleStroke: src && src.kind === 'TITLE' ? src.titleStroke : undefined,
+            titleStrokeColor: src && src.kind === 'TITLE' ? (src.titleStrokeColor || '') : '',
+            titleBg: src && src.kind === 'TITLE' ? (src.titleBg || '') : '',
+            titleBgOpacity: src && src.kind === 'TITLE' ? src.titleBgOpacity : undefined,
+            titleBold: src && src.kind === 'TITLE' ? !!src.titleBold : false,
+            titleAlign: src && src.kind === 'TITLE' ? (src.titleAlign || '') : '',
+            titleLineHeight: src && src.kind === 'TITLE' ? src.titleLineHeight : undefined,
             url: src ? (src.mediaUrl || '') : '',
             mediaTime: src ? (src.mediaTime || 0) : 0,
             mediaPlaying: src ? !!src.mediaPlaying : false,
@@ -1297,6 +1336,16 @@ window.__ModuleLoader__.load({
           return { ch: ch.id, on: !!ch.on && !!src, ver: ch.ver || 0, anim: ch.anim || 'fade', kind,
             title: src && src.kind === 'TITLE' ? (src.titleText || '') : '',
             subtitle: src && src.kind === 'TITLE' ? (src.subtitleText || '') : '',
+            titleFontFamily: src && src.kind === 'TITLE' ? (src.titleFontFamily || '') : '',
+            titleFontSize: src && src.kind === 'TITLE' ? src.titleFontSize : undefined,
+            titleColor: src && src.kind === 'TITLE' ? (src.titleColor || '') : '',
+            titleStroke: src && src.kind === 'TITLE' ? src.titleStroke : undefined,
+            titleStrokeColor: src && src.kind === 'TITLE' ? (src.titleStrokeColor || '') : '',
+            titleBg: src && src.kind === 'TITLE' ? (src.titleBg || '') : '',
+            titleBgOpacity: src && src.kind === 'TITLE' ? src.titleBgOpacity : undefined,
+            titleBold: src && src.kind === 'TITLE' ? !!src.titleBold : false,
+            titleAlign: src && src.kind === 'TITLE' ? (src.titleAlign || '') : '',
+            titleLineHeight: src && src.kind === 'TITLE' ? src.titleLineHeight : undefined,
             url: src ? (src.mediaUrl || '') : '', mediaTime: src ? (src.mediaTime || 0) : 0,
             mediaPlaying: src ? !!src.mediaPlaying : false, mediaLoop: src ? !!src.mediaLoop : false, z: ch.id,
             transformScale: src && typeof src.transformScale === 'number' ? src.transformScale : 1,
@@ -1491,6 +1540,7 @@ window.__ModuleLoader__.load({
 
       function resetRendererPrompt() {
         if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
         rendererAutoRetryRef.current = false;
         setRendererState(null);
       }
@@ -1503,18 +1553,22 @@ window.__ModuleLoader__.load({
           if (st.status !== 'idle') setRendererState(st);
           if (st.status === 'ready') {
             if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+            if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
             setOutputInfo(t('rendererReady'));
             if (!rendererAutoRetryRef.current) {
               rendererAutoRetryRef.current = true;
-              setTimeout(() => { openOutput(); }, 400);
+              if (rendererRetryTimerRef.current) clearTimeout(rendererRetryTimerRef.current);
+              rendererRetryTimerRef.current = setTimeout(() => { rendererRetryTimerRef.current = null; openOutput(); }, 400);
             }
           } else if (st.status === 'error') {
             if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+            if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
           }
         } catch (_) { /* 服务暂时不可达，下一轮继续 */ }
       }
       async function installRendererEngine() {
         if (rendererPollRef.current) clearInterval(rendererPollRef.current);
+        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
         rendererAutoRetryRef.current = false;
         setRendererState({ status: 'starting', progress: 0, bytes: 0, total: 0, error: '', binary: '' });
         setOutputInfo(t('rendererStarting'));
@@ -1532,6 +1586,7 @@ window.__ModuleLoader__.load({
       }
       async function cancelRendererEngine() {
         if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
         try { await fetch(OUTPUT_ORIGIN + '/renderer/cancel', { method: 'POST' }); } catch (_) {}
         setRendererState(null);
         setOutputInfo('');
@@ -1669,7 +1724,13 @@ window.__ModuleLoader__.load({
             transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, ovAnim: 'fade',
             transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0,
           };
-          if (isTitle) { src.titleText = t('overlayTitle'); src.subtitleText = ''; }
+          if (isTitle) {
+            src.titleText = t('overlayTitle'); src.subtitleText = '';
+            src.titleFontFamily = ''; src.titleFontSize = 34; src.titleColor = '#ffffff';
+            src.titleStroke = 2; src.titleStrokeColor = 'rgba(0,0,0,.75)';
+            src.titleBg = '#000000'; src.titleBgOpacity = 66;
+            src.titleBold = true; src.titleAlign = 'center'; src.titleLineHeight = 1.25;
+          }
           return list.concat([src]);
         });
       }
@@ -2806,6 +2867,37 @@ window.__ModuleLoader__.load({
                   onChange: (e) => setSourceAnim(settingsSource.id, e.target.value),
                 }, OV_ANIMS.map((a) => h('option', { key: a, value: a }, t('ov' + a.charAt(0).toUpperCase() + a.slice(1)))))
               ),
+              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
+              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-set-title' }, t('titleStyle')) : null,
+              settingsSource.kind === 'TITLE' ? h('small', null, t('titleStyleHint')) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('titleFontFamily')),
+                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.titleFontFamily || '', placeholder: 'inherit',
+                  'aria-label': t('titleFontFamily'), onChange: (e) => patchSource(settingsSource.id, { titleFontFamily: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleFontSize', t('titleFontSize'), 8, 200, 1, 34, 0) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('titleColor')),
+                h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.titleColor || '') ? settingsSource.titleColor : '#ffffff',
+                  'aria-label': t('titleColor'), onChange: (e) => patchSource(settingsSource.id, { titleColor: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleStroke', t('titleStroke'), 0, 20, 0.5, 2, 1) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('titleStrokeColor')),
+                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.titleStrokeColor || '', placeholder: 'rgba(0,0,0,.75)',
+                  'aria-label': t('titleStrokeColor'), onChange: (e) => patchSource(settingsSource.id, { titleStrokeColor: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('titleBg')),
+                h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.titleBg || '') ? settingsSource.titleBg : '#000000',
+                  'aria-label': t('titleBg'), onChange: (e) => patchSource(settingsSource.id, { titleBg: e.target.value }) })) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleBgOpacity', t('titleBgOpacity'), 0, 100, 1, 66, 0) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('input', { type: 'checkbox', checked: !!settingsSource.titleBold, onChange: (e) => patchSource(settingsSource.id, { titleBold: e.target.checked }) }),
+                h('span', null, t('titleBold'))) : null,
+              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                h('span', null, t('titleAlign')),
+                h('select', { className: 'vd-select', value: settingsSource.titleAlign || 'center', 'aria-label': t('titleAlign'),
+                  onChange: (e) => patchSource(settingsSource.id, { titleAlign: e.target.value }) },
+                  h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('titleAlign')), h('option', { value: 'right' }, t('cropR')))) : null,
+              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleLineHeight', t('titleLineHeight'), 0.8, 3, 0.05, 1.25, 2) : null,
               settingsSource.kind !== 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
               settingsSource.kind !== 'TITLE' ? h('label', { className: 'vd-set-row' },
                 h('input', { type: 'checkbox', checked: !!settingsSource.autoPlay, onChange: (e) => patchSource(settingsSource.id, { autoPlay: e.target.checked }) }),
