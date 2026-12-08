@@ -30,7 +30,8 @@ window.__ModuleLoader__.load({
       rendererStarting: '正在启动下载…', rendererDownloading: '正在下载引擎…', rendererExtracting: '正在解压安装…',
       rendererReady: '引擎已就绪，正在打开输出…', rendererInstallFailed: '引擎安装失败：{err}',
       rendererProgress: '已下载 {pct}%（{mb} MB）', rendererUnsupported: '当前系统/架构暂不支持专用引擎。',
-      waylandWarn: '检测到 Wayland 会话：Chromium 系浏览器在 Wayland 下无法把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。',
+      waylandWarn: '检测到 Wayland 会话：未能把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。',
+      secondaryManualWarn: '已走 Xwayland，但未能自动获取扩展屏位置：窗口可能留在主屏。请设置环境变量 DSH_VMIX_TARGET_GEO=x,y,w,h 指定副屏坐标后重试。',
       durationDown: '缩短转场时长', durationUp: '延长转场时长', closedText: '输出已关闭',
       // 新增：转场效果
       transition: '转场效果', transFade: '淡入淡出', transWipe: '划入',
@@ -108,7 +109,8 @@ window.__ModuleLoader__.load({
       rendererStarting: 'Starting download…', rendererDownloading: 'Downloading renderer…', rendererExtracting: 'Extracting and installing…',
       rendererReady: 'Renderer ready, opening output…', rendererInstallFailed: 'Renderer install failed: {err}',
       rendererProgress: 'Downloaded {pct}% ({mb} MB)', rendererUnsupported: 'Dedicated renderer is not available for this OS/architecture.',
-      waylandWarn: 'Wayland session detected: Chromium-based browsers cannot position the output window on a second display under Wayland. Please log in with an X11 session (or disable Wayland) and retry.',
+      waylandWarn: 'Wayland session detected: could not position the output window on the extended display. Please log in with an X11 session (or disable Wayland) and retry.',
+      secondaryManualWarn: 'Running through Xwayland but the extended display geometry could not be detected: the window may stay on the primary screen. Set DSH_VMIX_TARGET_GEO=x,y,w,h on the Host and retry.',
       durationDown: 'Decrease transition duration', durationUp: 'Increase transition duration', closedText: 'Output closed',
       transition: 'Transition', transFade: 'Fade', transWipe: 'Wipe',
       transZoom: 'Zoom', transSlide: 'Slide', transDissolve: 'Dissolve',
@@ -513,9 +515,9 @@ window.__ModuleLoader__.load({
 .vd-top{padding-bottom:9px;position:relative}
 .vd-top::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--vd-bad),var(--vd-warn) 34%,var(--vd-brand) 67%,var(--vd-ok));opacity:.6}
 .vd-top .vd-btn{min-height:30px;font-size:12px}
-.vd-top .vd-btn-output{border-color:var(--vd-ok);color:#fff;background:color-mix(in srgb,var(--vd-ok) 78%,#000);font-weight:800;box-shadow:0 2px 10px color-mix(in srgb,var(--vd-ok) 25%,transparent)}
-.vd-top .vd-btn-output.is-on{background:var(--vd-bad);border-color:var(--vd-bad);box-shadow:0 2px 12px color-mix(in srgb,var(--vd-bad) 42%,transparent)}
-.vd-top .vd-btn-output:hover:not(:disabled){filter:brightness(1.12)}
+.vd-ctl .vd-btn-output{border-color:var(--vd-ok);color:#fff;background:color-mix(in srgb,var(--vd-ok) 78%,#000);font-weight:800;box-shadow:0 2px 10px color-mix(in srgb,var(--vd-ok) 25%,transparent)}
+.vd-ctl .vd-btn-output.is-on{background:var(--vd-bad);border-color:var(--vd-bad);box-shadow:0 2px 12px color-mix(in srgb,var(--vd-bad) 42%,transparent)}
+.vd-ctl .vd-btn-output:hover:not(:disabled){filter:brightness(1.12)}
 .vd-bus.pgm{border-color:color-mix(in srgb,var(--vd-bad) 52%,var(--vd-line));box-shadow:0 0 0 1px color-mix(in srgb,var(--vd-bad) 12%,transparent),0 6px 18px rgba(0,0,0,.24)}
 .vd-bus.pgm .vd-bus-head{background:linear-gradient(90deg,color-mix(in srgb,var(--vd-bad) 18%,transparent),transparent);border-bottom-color:color-mix(in srgb,var(--vd-bad) 32%,var(--vd-line2))}
 .vd-bus.pgm .vd-bus-head::after{content:"ON AIR";flex:none;white-space:nowrap;margin-left:auto;font-size:9px;font-weight:800;letter-spacing:1px;padding:1px 5px;border-radius:4px;background:var(--vd-bad);color:#fff}
@@ -1459,10 +1461,12 @@ window.__ModuleLoader__.load({
                 setOutputInfo(t('rendererNeedInstall'));
                 setRendererState({ status: 'need-install', progress: 0, bytes: 0, total: 0, error: '' });
               }
-              if (launched && info.wayland) {
-                // 窗口已打开但 Wayland 下无法定位到扩展屏，给出明确提示
+              if (launched && info.warning) {
+                // /open 明确回报无法保证定位到扩展屏时，才给出警告；
+                // Wayland+Xwayland+副屏几何已知时 target='secondary'、无 warning，表示已成功定位。
                 infoWayland = true;
-                setOutputInfo(t('waylandWarn'));
+                if (info.warning === 'secondary-unknown-on-wayland') setOutputInfo(t('secondaryManualWarn'));
+                else setOutputInfo(t('waylandWarn'));
               }
             }
           } catch (_) { /* handled below */ }
@@ -2368,13 +2372,6 @@ window.__ModuleLoader__.load({
             type: 'button', className: 'vd-btn', style: { width: 'auto', padding: '0 10px' },
             onClick: () => configFileRef.current && configFileRef.current.click(), title: t('configHint'),
           }, t('importConfig')),
-          h('button', {
-            type: 'button',
-            className: 'vd-btn vd-btn-output' + (outputOpen ? ' is-on' : ''),
-            style: { width: 'auto', padding: '0 10px' },
-            onClick: outputOpen ? closeOutput : openOutput,
-            disabled: outputOpening,
-          }, outputOpening ? '…' : (outputOpen ? t('closeOutput') : t('output'))),
         ),
         h('div', { className: 'vd-buses' },
           h('section', { className: 'vd-bus pvw' },
@@ -2412,6 +2409,12 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('section', { className: 'vd-ctl' },
+            h('button', {
+              type: 'button',
+              className: 'vd-btn vd-btn-output' + (outputOpen ? ' is-on' : ''),
+              onClick: outputOpen ? closeOutput : openOutput,
+              disabled: outputOpening,
+            }, outputOpening ? '…' : (outputOpen ? t('closeOutput') : t('output'))),
             h('div', { className: 'vd-ctl-label' }, t('transition')),
             h('select', {
               className: 'vd-select', value: transition, 'aria-label': t('transition'),
