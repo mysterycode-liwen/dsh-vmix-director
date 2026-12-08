@@ -23,7 +23,9 @@ window.__ModuleLoader__.load({
       outputInfo: '已在扩展屏打开独立输出窗口；点击窗口右下角「全屏」即可作为导播监视器。',
       outputInfoPrimary: '未检测到扩展屏，输出窗口已放在主屏；点击窗口右下角「全屏」即可作为导播监视器。',
       hostUnreachable: '无法连接本地输出服务，请稍后重试。',
-      outputOpenError: '打开失败，请检查 Edge 浏览器是否可用（输出到扩展屏依赖 Edge 应用模式）。',
+      outputOpenError: '打开失败，请检查浏览器是否可用（输出到扩展屏依赖 Chromium 系浏览器）。',
+      outputOpenErrorDetail: '打开失败：{err}。若自动检测不到浏览器，可在 Host 环境设置 DSH_VMIX_BROWSER 指向浏览器可执行文件后重试。',
+      waylandWarn: '检测到 Wayland 会话：Chromium 系浏览器在 Wayland 下无法把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。',
       durationDown: '缩短转场时长', durationUp: '延长转场时长', closedText: '输出已关闭',
       // 新增：转场效果
       transition: '转场效果', transFade: '淡入淡出', transWipe: '划入',
@@ -94,7 +96,9 @@ window.__ModuleLoader__.load({
       outputInfo: 'Opened a dedicated output window on the extended screen. Click fullscreen in its lower-right corner to use it as a program monitor.',
       outputInfoPrimary: 'No extended display detected; the output window was placed on the primary screen. Click fullscreen in its lower-right corner to use it as a program monitor.',
       hostUnreachable: 'Cannot reach the local output service. Please retry shortly.',
-      outputOpenError: 'Could not open the output window. Check that Edge is available (extended-display output relies on Edge app mode).',
+      outputOpenError: 'Could not open the output window. Check that a Chromium-based browser is available.',
+      outputOpenErrorDetail: 'Failed to open: {err}. If no browser was detected, set DSH_VMIX_BROWSER on the Host to your browser executable and retry.',
+      waylandWarn: 'Wayland session detected: Chromium-based browsers cannot position the output window on a second display under Wayland. Please log in with an X11 session (or disable Wayland) and retry.',
       durationDown: 'Decrease transition duration', durationUp: 'Increase transition duration', closedText: 'Output closed',
       transition: 'Transition', transFade: 'Fade', transWipe: 'Wipe',
       transZoom: 'Zoom', transSlide: 'Slide', transDissolve: 'Dissolve',
@@ -1402,7 +1406,7 @@ window.__ModuleLoader__.load({
         if (openedRef.current || openingRef.current) return;
         openingRef.current = true;
         setOutputOpening(true);
-        let launched = false, target = 'primary';
+        let launched = false, target = 'primary', infoWayland = false, detailShown = false;
         try {
           try {
             const r = await fetch(OUTPUT_ORIGIN + '/ping');
@@ -1433,18 +1437,29 @@ window.__ModuleLoader__.load({
               const info = await r.json().catch(() => ({}));
               launched = info.ok === true;
               target = info.target || 'primary';
+              if (!launched && info.error) {
+                detailShown = true;
+                setOutputInfo(t('outputOpenErrorDetail').replace('{err}', info.error));
+              }
+              if (launched && info.wayland) {
+                // 窗口已打开但 Wayland 下无法定位到扩展屏，给出明确提示
+                infoWayland = true;
+                setOutputInfo(t('waylandWarn'));
+              }
             }
           } catch (_) { /* handled below */ }
           if (!launched) {
             setOutputError(true);
-            setOutputInfo(t('outputOpenError'));
+            if (!detailShown) setOutputInfo(t('outputOpenError'));
             await postStateHTTP({ closed: true });
             return;
           }
           openedRef.current = true;
           setOutputOpen(true);
           setOutputError(false);
-          setOutputInfo(target === 'secondary' ? t('outputInfo') : t('outputInfoPrimary'));
+          if (!infoWayland) {
+            setOutputInfo(target === 'secondary' ? t('outputInfo') : t('outputInfoPrimary'));
+          }
         } finally {
           openingRef.current = false;
           setOutputOpening(false);
