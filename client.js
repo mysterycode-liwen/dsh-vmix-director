@@ -502,6 +502,15 @@ window.__ModuleLoader__.load({
 .vd-lp-caption{width:100%;padding:16px 12px;text-align:inherit;word-break:break-word}
 .vd-lp-t{font-size:28px;font-weight:750;letter-spacing:1px;text-shadow:0 2px 6px rgba(0,0,0,.75)}
 .vd-lp-s{font-size:16px;margin-top:4px;opacity:.82;text-shadow:0 2px 5px rgba(0,0,0,.75)}
+.vd-pgm-preview{position:relative;border-radius:8px;overflow:hidden}
+.vd-pgm-ovs{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.vd-pgm-ov{position:absolute;left:4%;bottom:20%;max-width:62%}
+.vd-pgm-ov.title .ovtf{padding:6px 9px;background:rgba(0,0,0,.66);border-left:3px solid var(--vd-brand);border-radius:3px;word-break:break-word}
+.vd-pgm-ov .ott{font-size:13px;font-weight:800;line-height:1.25;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.vd-pgm-ov .ots{font-size:10px;margin-top:2px;opacity:.85;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.vd-pgm-ov.media{left:0;right:0;top:0;bottom:0;max-width:none;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.vd-pgm-ov.media .ovtf{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+.vd-pgm-ov .ovm{max-width:42%;max-height:42%;object-fit:contain;background:transparent}
 /* ===== 列表播放 Playlist ===== */
 .vd-playlist{display:flex;flex-direction:column;gap:6px}
 .vd-pl-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
@@ -722,15 +731,75 @@ window.__ModuleLoader__.load({
             })
             : null,
         hasMedia ? h('div', { className: 'vd-media-tag' }, mediaTag) : null,
-        source.kind === 'TITLE' ? h('div', { className: 'vd-title-preview' },
-          h('div', { className: 'ttp-t' }, source.titleText || t('titleSource')),
-          h('div', { className: 'ttp-s' }, source.subtitleText || ''),
+        source.kind === 'TITLE' ? h('div', { className: 'vd-title-preview', style: previewBoxStyle(source) },
+          h('div', { className: 'ttp-t', style: previewTextStyle(source, false) }, source.titleText || t('titleSource')),
+          h('div', { className: 'ttp-s', style: previewTextStyle(source, true) }, source.subtitleText || ''),
         ) : null,
         badge ? h('div', { className: 'vd-thumb-badge' }, badge) : null,
         h('div', { className: 'vd-thumb-name' }, source.name),
       );
     }
 
+    // 缩略图尺寸的通道叠加预览：按输出页同样的规则合成节目底图 + 已上屏通道。
+    // 缩放真实字幕字号以适配小尺寸预览（输出页用真实字号/视口单位）。
+    function ovPreviewTextStyle(o, isSub) {
+      const st = previewTextStyle(o, isSub);
+      if (st.fontSize) {
+        const px = parseFloat(st.fontSize);
+        if (!isNaN(px)) st.fontSize = Math.max(6, Math.round(px * 0.42)) + 'px';
+      }
+      if (st.WebkitTextStroke) {
+        st.WebkitTextStroke = st.WebkitTextStroke.replace(/^([\d.]+)px/, function (m, w) {
+          return Math.max(0.5, parseFloat(w) * 0.42).toFixed(1) + 'px';
+        });
+      }
+      return st;
+    }
+    function ChannelOverlays({ overlays, t }) {
+      if (!overlays || !overlays.length) return null;
+      const cap = function (v) { return Math.max(0, Math.min(50, typeof v === 'number' ? v : 0)); };
+      const list = overlays.filter(function (o) { return o && o.on && o.kind !== 'none'; });
+      if (!list.length) return null;
+      return h('div', { className: 'vd-pgm-ovs' }, list.map(function (o) {
+        const tfStyle = {
+          transform: 'translate(' + ((o.transformX || 0) / 4) + '%,' + ((o.transformY || 0) / 4) + '%) scale(' + (typeof o.transformScale === 'number' ? o.transformScale : 1) + ')',
+          opacity: String(Math.max(0, Math.min(100, typeof o.transformOpacity === 'number' ? o.transformOpacity : 100)) / 100),
+          clipPath: 'inset(' + cap(o.transformCropT) + '% ' + cap(o.transformCropR) + '% ' + cap(o.transformCropB) + '% ' + cap(o.transformCropL) + '%)',
+        };
+        const boxStyle = { zIndex: o.z || o.ch };
+        if (o.kind === 'title') {
+          return h('div', { key: o.ch, className: 'vd-pgm-ov title', style: boxStyle },
+            h('div', { className: 'ovtf', style: Object.assign({}, tfStyle, previewBoxStyle(o)) },
+              h('div', { className: 'ott', style: ovPreviewTextStyle(o, false) }, o.title || t('titleSource')),
+              h('div', { className: 'ots', style: ovPreviewTextStyle(o, true) }, o.subtitle || ''),
+            ),
+          );
+        }
+        if (o.kind === 'image' || o.kind === 'video') {
+          const url = o.url ? OUTPUT_ORIGIN + o.url : '';
+          if (!url) return null;
+          return h('div', { key: o.ch, className: 'vd-pgm-ov media', style: boxStyle },
+            h('div', { className: 'ovtf', style: tfStyle },
+              o.kind === 'image'
+                ? h('img', { className: 'ovm', src: url, alt: '' })
+                : h('video', {
+                    className: 'ovm', crossOrigin: 'anonymous', src: url, muted: true,
+                    playsInline: true, loop: !!o.mediaLoop,
+                    ref: function (node) {
+                      if (!node) return;
+                      try {
+                        if (typeof o.mediaTime === 'number' && Math.abs(node.currentTime - o.mediaTime) > 0.6) node.currentTime = o.mediaTime;
+                        if (o.mediaPlaying) { const p = node.play(); if (p && p.catch) p.catch(function () {}); }
+                        else node.pause();
+                      } catch (_) {}
+                    },
+                  }),
+            ),
+          );
+        }
+        return null;
+      }));
+    }
     function SourceFoot({ source, tally, hotkey }) {
       return h('div', { className: 'vd-src-foot' },
         h('b', null, tally),
@@ -2642,6 +2711,7 @@ window.__ModuleLoader__.load({
           h('section', { className: 'vd-bus pgm' },
             h('div', { className: 'vd-bus-head' }, h('span', { className: 'vd-dot' }), t('program')),
             h('div', { className: 'vd-bus-body' },
+              h('div', { className: 'vd-pgm-preview' },
               h(Thumb, {
                 source: baseProgramSource,
                 playing: baseProgramSource && baseProgramSource.mediaPlaying,
@@ -2654,6 +2724,8 @@ window.__ModuleLoader__.load({
                 onEnded: baseProgramSource && baseProgramSource.mediaKind === 'video' ? () => endMedia(baseProgramSource.id) : undefined,
                 onVideo: (node, id) => registerVideo(node, id, 'pgm'),
               }),
+              h(ChannelOverlays, { overlays: buildChannelOverlays(), t: t }),
+              ),
               h(SourceFoot, { source: baseProgramSource || { id: 0 }, tally: programIsTitle ? t('titleSource') + ' · PGM' : 'PGM' }),
               // 节目播放控制栏：直接控制当前节目视频的播放/暂停/停止/循环/进度/导入。
               h('div', { className: 'vd-transport' },
