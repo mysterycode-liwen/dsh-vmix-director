@@ -10,7 +10,7 @@
  *   - 输出页支持 CUT/AUTO 转场动画、叠加层（下三分之一）、节目音量指示；
  *   - 专用画面引擎：系统浏览器缺失时，按需下载 Chrome for Testing 作为兜底，
  *     使输出窗口不依赖系统预装浏览器（deepin/UOS 等环境）；
- *   - 后台运行：面板(React)卸载后 Host 接管视频进度/列表播放/图片轮播，
+ *   - 后台运行：面板(React)卸载后 Host 接管视频进度/列表播放，
  *     持续把节目状态推到输出页；面板重挂时通过 /automation/sync 拉回权威状态。
  *   - 本地图片/视频：本地使用，优先用文件原始磁盘路径——Client 通过 DSH 暴露的
  *     __DSH_HOST_PATHS__.pathFor(file) 拿到原路径，Host 只记映射并从原路径直接读文件
@@ -1191,7 +1191,7 @@ export function apply(ctx) {
   } catch (_) { /* 无配置或解析失败则保持默认 state */ }
   // ===== Host 自动化引擎（面板卸载后接管调度，让导播台保持后台运行）=====
   // 面板在线时以面板为准；面板切换/关闭 4 秒后由 Host(Node) 接管视频进度、
-  // 列表播放、图片轮播、转场收尾，并持续把节目状态推到输出页。面板重新挂载时
+  // 列表播放、转场收尾，并持续把节目状态推到输出页。面板重新挂载时
   // 通过 GET /automation/sync 拉回 Host 的权威状态，避免出现"两个时钟打架"。
   const OFFLINE_MS = 4000;
   const TICK_MS = 250;
@@ -1203,7 +1203,6 @@ export function apply(ctx) {
     ovChannels: [],
     playlist: [], playlistLoop: false,
     playlistActive: false, playlistIndex: -1, playlistDeadline: 0,
-    slideEnabled: false, slideInterval: 5, slideDeadline: 0,
     durationMap: {},
     lastNonTitleProgram: 0,
     transitioning: false, transitionDeadline: 0,
@@ -1228,8 +1227,6 @@ export function apply(ctx) {
       if (Array.isArray(cfg.ovChannels)) automation.ovChannels = cfg.ovChannels.map((c) => Object.assign({}, c));
       if (Array.isArray(cfg.playlist)) automation.playlist = cfg.playlist.map((p) => Object.assign({}, p));
       if (typeof cfg.playlistLoop === 'boolean') automation.playlistLoop = cfg.playlistLoop;
-      if (typeof cfg.slideEnabled === 'boolean') automation.slideEnabled = cfg.slideEnabled;
-      if (typeof cfg.slideInterval === 'number') automation.slideInterval = cfg.slideInterval;
       if (cfg.mediaDurations && typeof cfg.mediaDurations === 'object') automation.durationMap = Object.assign({}, cfg.mediaDurations);
       const nt = automation.sources.find((s) => s.id === cfg.program && s.kind !== 'TITLE')
         || automation.sources.find((s) => s.kind !== 'TITLE');
@@ -1366,18 +1363,6 @@ export function apply(ctx) {
     automation.playlistDeadline = Date.now() + Math.max(0.2, playlistDur(entry)) * 1000;
   }
 
-  // 图片轮播：切到下一张 image 源（硬切）。
-  function hostSlideNext() {
-    const imgs = (automation.sources || []).filter((s) => s && s.mediaKind === 'image');
-    if (!imgs.length) { automation.slideDeadline = Date.now() + Math.max(1, automation.slideInterval) * 1000; return; }
-    const curIdx = imgs.findIndex((s) => s.id === automation.program);
-    const next = imgs[(curIdx + 1) % imgs.length];
-    automation.preview = automation.program;
-    automation.program = next.id;
-    automation.transitioning = false;
-    automation.slideDeadline = Date.now() + Math.max(1, automation.slideInterval) * 1000;
-  }
-
   // 接管：从当前 state + 已捕获的运行时数据建立基线，立刻推一帧确立权威。
   function beginTakeover(now) {
     hostAuthoritative = true;
@@ -1388,7 +1373,6 @@ export function apply(ctx) {
       ? now + (typeof state.transitionDur === 'number' ? state.transitionDur : 0) : 0;
     automation.playlistDeadline = automation.playlistActive
       ? now + Math.max(0.2, playlistDur(automation.playlist[automation.playlistIndex])) * 1000 : 0;
-    automation.slideDeadline = now + Math.max(1, automation.slideInterval) * 1000;
     hostPost(buildOutputPatch());
   }
 
@@ -1426,10 +1410,6 @@ export function apply(ctx) {
         if (real > 0 && (Number(src.mediaTime) || 0) >= real - 0.4) go = true;
       }
       if (go) { hostAdvancePlaylist(); dirty = true; }
-    }
-    // 4) 图片轮播（列表播放时不叠加轮播，避免两个时钟抢节目通道）
-    if (automation.slideEnabled && !automation.playlistActive && now >= automation.slideDeadline) {
-      hostSlideNext(); dirty = true;
     }
     if (dirty) hostPost(buildOutputPatch());
   }
