@@ -73,10 +73,13 @@ const EDGE_CANDIDATES = (() => {
       'microsoft-edge', 'google-chrome', 'chromium',
     ];
   }
-  // Linux / 其它：命令名由 PATH 解析（补齐各发行版常见的 *-stable 名称）。
+  // Linux / 其它：命令名由 PATH 解析。
+  // 补齐各发行版常见名称，尤其 deepin / UOS 自带的浏览器（deepin-browser / deepin-chromium / browser）。
   return [
     'microsoft-edge', 'microsoft-edge-stable', 'msedge',
-    'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser',
+    'google-chrome', 'google-chrome-stable',
+    'chromium', 'chromium-browser',
+    'deepin-browser', 'deepin-chromium', 'browser',
   ];
 })();
 
@@ -433,16 +436,82 @@ function queryDisplays() {
 /** 找输出窗口浏览器：绝对路径存在性校验，命令名用 where/which 解析。 */
 function findEdge() {
   const isAbs = (p) => p.startsWith('/') || /^[A-Za-z]:[\\\/]/.test(p) || p.includes('\\');
-  const abs = EDGE_CANDIDATES.find((p) => isAbs(p) && existsSync(p));
-  if (abs) return abs;
-  for (const cmd of EDGE_CANDIDATES) {
-    if (isAbs(cmd)) continue;
+  const resolveCmd = (cmd) => {
     try {
       const which = IS_WIN ? 'where' : 'which';
       const out = execFileSync(which, [cmd], { encoding: 'utf8', timeout: 3000 })
         .trim().split(/\r?\n/)[0];
       if (out && existsSync(out.trim())) return out.trim();
     } catch (_) { /* 继续尝试下一个候选 */ }
+    return null;
+  };
+  // 1) 用户显式覆盖（绝对路径或命令名，如 DSH_VMIX_BROWSER=deepin-browser）：
+  //    最高优先级，供特殊环境手动指定，避免自动探测不出来时无解。
+  const override = process.env.DSH_VMIX_BROWSER || process.env.VMIX_BROWSER;
+  if (override) {
+    if (isAbs(override) && existsSync(override)) return override;
+    const r = resolveCmd(override);
+    if (r) return r;
+  }
+  // 2) 既有候选：绝对路径存在性校验 + 命令名 PATH 解析。
+  const abs = EDGE_CANDIDATES.find((p) => isAbs(p) && existsSync(p));
+  if (abs) return abs;
+  for (const cmd of EDGE_CANDIDATES) {
+    if (isAbs(cmd)) continue;
+    const r = resolveCmd(cmd);
+    if (r) return r;
+  }
+  // 3) Debian/Ubuntu/deepin/UOS：x-www-browser、gnome-www-browser 由 alternatives
+  //    指向系统默认浏览器，几乎总能解析到 deepin 自带浏览器。
+  for (const cmd of ['x-www-browser', 'gnome-www-browser']) {
+    const r = resolveCmd(cmd);
+    if (r) return r;
+  }
+  // 4) XDG 默认浏览器反查：xdg-settings / gio 拿到 .desktop，再从标准目录解析 Exec。
+  if (!IS_WIN && platform() !== 'darwin') {
+    let desktop = null;
+    try {
+      desktop = execFileSync('xdg-settings', ['get', 'default-web-browser'], { encoding: 'utf8', timeout: 3000 }).trim() || null;
+    } catch (_) { /* ignore */ }
+    if (!desktop) {
+      try {
+        // gio mime 的实际输出形如：Default application for 'x-scheme-handler/http': xxx.desktop
+        const gioOut = execFileSync('gio', ['mime', 'x-scheme-handler/http'], { encoding: 'utf8', timeout: 3000 });
+        const m = gioOut.match(/([^\s='"]+\.desktop)/);
+        if (m) desktop = m[1];
+      } catch (_) { /* ignore */ }
+    }
+    if (desktop) {
+      const dirs = [
+        process.env.XDG_DATA_HOME ? join(process.env.XDG_DATA_HOME, 'applications') : '',
+        process.env.HOME ? join(process.env.HOME, '.local/share/applications') : '',
+        '/usr/local/share/applications',
+        '/usr/share/applications',
+      ].filter(Boolean);
+      for (const d of dirs) {
+        const f = join(d, desktop);
+        if (!existsSync(f)) continue;
+        try {
+          const txt = readFileSync(f, 'utf8');
+          const execLine = txt.split(/\r?\n/).find((l) => /^Exec=/i.test(l));
+          if (!execLine) continue;
+          let cmd = execLine.slice(execLine.indexOf('=') + 1).trim();
+          cmd = cmd.replace(/%[fFuUickd]/g, '').trim(); // 去掉字段代码占位符
+          // 跳过前导 env VAR=... 前缀（如 Exec=env FOO=1 deepin-browser %U）
+          const toks = cmd.split(/\s+/);
+          while (toks.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0]) || toks[0] === 'env')) toks.shift();
+          let first = toks[0] || '';
+          // 处理带引号的可执行路径（含空格）
+          if ((first.startsWith('"') && first.endsWith('"')) || (first.startsWith("'") && first.endsWith("'"))) {
+            first = first.slice(1, -1);
+          }
+          if (!first) continue;
+          if (isAbs(first) && existsSync(first)) return first;
+          const r = resolveCmd(first);
+          if (r) return r;
+        } catch (_) { /* ignore */ }
+      }
+    }
   }
   return null;
 }
@@ -510,6 +579,11 @@ function openOutputWindow(url) {
     w = Math.max(640, d.w - 40);
     h = Math.max(360, d.h - 80);
   }
+  // Wayland 会话下 Chromium 系浏览器忽略 --window-position，窗口必落主屏；
+  // xrandr 也拿不到真实扩展屏几何。把检测结果回传面板用于提示用户切 X11。
+  const wayland = !IS_WIN && platform() !== 'darwin' && (
+    /wayland/i.test(process.env.XDG_SESSION_TYPE || '') || !!process.env.WAYLAND_DISPLAY
+  );
   const userDataDir = outputUserDataDir();
   const args = [
     '--user-data-dir=' + userDataDir,
@@ -530,7 +604,11 @@ function openOutputWindow(url) {
   try {
     const child = spawn(edge, args, { detached: true, stdio: 'ignore', windowsHide: false });
     child.unref();
-    return { ok: true, target, x, y, w, h };
+    // spawn 的 ENOENT/EACCES 是异步 error 事件，同步 try/catch 抓不到；
+    // 监听并在窗口尚未确认前记录，至少让 /open 响应带上错误。
+    let spawnErr = null;
+    child.on('error', (e) => { spawnErr = String(e && e.message || e); });
+    return { ok: true, target, x, y, w, h, wayland, spawnErr };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
