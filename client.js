@@ -25,6 +25,11 @@ window.__ModuleLoader__.load({
       hostUnreachable: '无法连接本地输出服务，请稍后重试。',
       outputOpenError: '打开失败，请检查浏览器是否可用（输出到扩展屏依赖 Chromium 系浏览器）。',
       outputOpenErrorDetail: '打开失败：{err}。若自动检测不到浏览器，可在 Host 环境设置 DSH_VMIX_BROWSER 指向浏览器可执行文件后重试。',
+      rendererNeedInstall: '未检测到可用浏览器（常见于 deepin/UOS 等系统）。可一键安装专用画面引擎（约 200MB），安装后输出窗口不再依赖系统浏览器。',
+      rendererInstall: '安装专用画面引擎', rendererCancel: '取消安装', rendererRetry: '重试打开输出',
+      rendererStarting: '正在启动下载…', rendererDownloading: '正在下载引擎…', rendererExtracting: '正在解压安装…',
+      rendererReady: '引擎已就绪，正在打开输出…', rendererInstallFailed: '引擎安装失败：{err}',
+      rendererProgress: '已下载 {pct}%（{mb} MB）', rendererUnsupported: '当前系统/架构暂不支持专用引擎。',
       waylandWarn: '检测到 Wayland 会话：Chromium 系浏览器在 Wayland 下无法把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。',
       durationDown: '缩短转场时长', durationUp: '延长转场时长', closedText: '输出已关闭',
       // 新增：转场效果
@@ -98,6 +103,11 @@ window.__ModuleLoader__.load({
       hostUnreachable: 'Cannot reach the local output service. Please retry shortly.',
       outputOpenError: 'Could not open the output window. Check that a Chromium-based browser is available.',
       outputOpenErrorDetail: 'Failed to open: {err}. If no browser was detected, set DSH_VMIX_BROWSER on the Host to your browser executable and retry.',
+      rendererNeedInstall: 'No usable browser detected (common on deepin/UOS). Install the dedicated renderer (~200 MB) so the output window no longer depends on a system browser.',
+      rendererInstall: 'Install renderer', rendererCancel: 'Cancel install', rendererRetry: 'Retry opening output',
+      rendererStarting: 'Starting download…', rendererDownloading: 'Downloading renderer…', rendererExtracting: 'Extracting and installing…',
+      rendererReady: 'Renderer ready, opening output…', rendererInstallFailed: 'Renderer install failed: {err}',
+      rendererProgress: 'Downloaded {pct}% ({mb} MB)', rendererUnsupported: 'Dedicated renderer is not available for this OS/architecture.',
       waylandWarn: 'Wayland session detected: Chromium-based browsers cannot position the output window on a second display under Wayland. Please log in with an X11 session (or disable Wayland) and retry.',
       durationDown: 'Decrease transition duration', durationUp: 'Increase transition duration', closedText: 'Output closed',
       transition: 'Transition', transFade: 'Fade', transWipe: 'Wipe',
@@ -698,6 +708,9 @@ window.__ModuleLoader__.load({
       const [masterVolume, setMasterVolume] = useState(() => initCfg && typeof initCfg.masterVolume === 'number' ? initCfg.masterVolume : 100);
       const [masterMute, setMasterMute] = useState(() => !!(initCfg && initCfg.masterMute));
       const [outputOpening, setOutputOpening] = useState(false);
+      const [rendererState, setRendererState] = useState(null); // {status, progress, bytes, total, error, ...}
+      const rendererPollRef = useRef(null);
+      const rendererAutoRetryRef = useRef(false);
       const [outputInfo, setOutputInfo] = useState('');
       const [outputError, setOutputError] = useState(false);
       // 媒体：上传中标记 / 轮播设置
@@ -1441,6 +1454,11 @@ window.__ModuleLoader__.load({
                 detailShown = true;
                 setOutputInfo(t('outputOpenErrorDetail').replace('{err}', info.error));
               }
+              if (!launched && info.needRenderer) {
+                detailShown = true;
+                setOutputInfo(t('rendererNeedInstall'));
+                setRendererState({ status: 'need-install', progress: 0, bytes: 0, total: 0, error: '' });
+              }
               if (launched && info.wayland) {
                 // 窗口已打开但 Wayland 下无法定位到扩展屏，给出明确提示
                 infoWayland = true;
@@ -1454,6 +1472,7 @@ window.__ModuleLoader__.load({
             await postStateHTTP({ closed: true });
             return;
           }
+          resetRendererPrompt();
           openedRef.current = true;
           setOutputOpen(true);
           setOutputError(false);
@@ -1466,6 +1485,53 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function resetRendererPrompt() {
+        if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+        rendererAutoRetryRef.current = false;
+        setRendererState(null);
+      }
+      async function pollRenderer() {
+        try {
+          const r = await fetch(OUTPUT_ORIGIN + '/renderer/status');
+          if (!r.ok) return;
+          const st = await r.json();
+          // 审查 P2-c：idle 是“无安装任务”，不是就绪；cancel 后的在途轮询不得显示“已就绪”。
+          if (st.status !== 'idle') setRendererState(st);
+          if (st.status === 'ready') {
+            if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+            setOutputInfo(t('rendererReady'));
+            if (!rendererAutoRetryRef.current) {
+              rendererAutoRetryRef.current = true;
+              setTimeout(() => { openOutput(); }, 400);
+            }
+          } else if (st.status === 'error') {
+            if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+          }
+        } catch (_) { /* 服务暂时不可达，下一轮继续 */ }
+      }
+      async function installRendererEngine() {
+        if (rendererPollRef.current) clearInterval(rendererPollRef.current);
+        rendererAutoRetryRef.current = false;
+        setRendererState({ status: 'starting', progress: 0, bytes: 0, total: 0, error: '', binary: '' });
+        setOutputInfo(t('rendererStarting'));
+        try {
+          // 鉴权只依赖服务端 Origin 白名单（token 不再经无鉴权 GET 下发）。
+          const r = await fetch(OUTPUT_ORIGIN + '/renderer/install', { method: 'POST' });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const st = await r.json().catch(() => ({}));
+          setRendererState(st.status ? st : { status: 'downloading', progress: 0, bytes: 0, total: 0, error: '' });
+          rendererPollRef.current = setInterval(pollRenderer, 700);
+          pollRenderer();
+        } catch (e) {
+          setRendererState({ status: 'error', error: String(e && e.message || e), progress: 0, bytes: 0, total: 0 });
+        }
+      }
+      async function cancelRendererEngine() {
+        if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
+        try { await fetch(OUTPUT_ORIGIN + '/renderer/cancel', { method: 'POST' }); } catch (_) {}
+        setRendererState(null);
+        setOutputInfo('');
+      }
       function closeOutput() {
         fetch(OUTPUT_ORIGIN + '/close', { method: 'POST' }).catch(() => {});
         const out = effectiveOutput(programSource);
@@ -2384,6 +2450,32 @@ window.__ModuleLoader__.load({
               }),
             ),
             outputOpen ? h('div', { className: 'vd-output-hint' }, t('fullscreenHint')) : null,
+            rendererState && !outputOpen ? h('div', { className: 'vd-output-hint' }, (function () {
+              const st = rendererState;
+              if (st.status === 'need-install') {
+                return h('div', {}, [
+                  h('div', {}, t('rendererNeedInstall')),
+                  h('button', { className: 'vd-btn', onClick: installRendererEngine }, t('rendererInstall')),
+                  h('button', { className: 'vd-btn', onClick: openOutput }, t('rendererRetry')),
+                ]);
+              }
+              if (st.status === 'starting' || st.status === 'downloading' || st.status === 'extracting') {
+                const pct = typeof st.progress === 'number' ? st.progress : 0;
+                const mb = st.total ? Math.round(st.bytes / 1024 / 1024) : 0;
+                return h('div', {}, [
+                  h('div', {}, t(st.status === 'extracting' ? 'rendererExtracting' : (st.status === 'starting' ? 'rendererStarting' : 'rendererDownloading'))),
+                  h('div', {}, t('rendererProgress').replace('{pct}', pct).replace('{mb}', mb)),
+                  h('button', { className: 'vd-btn', onClick: cancelRendererEngine }, t('rendererCancel')),
+                ]);
+              }
+              if (st.status === 'error') {
+                return h('div', {}, [
+                  h('div', {}, t('rendererInstallFailed').replace('{err}', st.error || 'unknown')),
+                  h('button', { className: 'vd-btn', onClick: installRendererEngine }, t('rendererInstall')),
+                ]);
+              }
+              return h('div', {}, t('rendererReady'));
+            })()) : null,
             h('div', { className: 'vd-output-hint' + (outputError ? ' is-error' : '') },
               outputInfo || t('outputHint')),
             mediaStatus ? h('div', { className: 'vd-output-hint' + (mediaStatusIsError ? ' is-error' : ' is-ok') }, mediaStatus) : null,
