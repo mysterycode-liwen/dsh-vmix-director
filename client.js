@@ -8,6 +8,1009 @@ window.__ModuleLoader__.load({
     const PANEL = 'vmix-director';
     let t = (key) => key;
 
+    // === PPTX 逐页 PNG 解析器（零依赖，内联自包含）===
+    /*
+     * _ppt_parser_snippet.js
+     * ------------------------------------------------------------------
+     * PPTX 纯前端解析 + 逐页 PNG 渲染（零外部依赖，可整段内联进 client.js）。
+     *
+     * 导出约定：
+     *   window.__VmixPptx = { parseAndRender: async function (file, onProgress) {} }
+     *   - file: 浏览器 File 对象（.pptx；旧版 .ppt 抛 code='unsupported'）
+     *   - onProgress(done, total, stage): 可选，stage 为 '解压' / '渲染'
+     *   - resolve: { pages: [Blob(image/png), ...] }，顺序即幻灯片顺序
+     *   - reject: Error，code='unsupported' 或 code='parse'
+     *
+     * 说明：这是"近似渲染器"——解析文字/图片/颜色/坐标并画到 canvas，
+     * 不追求与 PowerPoint 像素级一致；不支持 SmartArt/图表/表格/EMF/WMF、
+     * 主题继承背景、复杂渐变与形状填充等（这些会被跳过或用默认值）。
+     * ------------------------------------------------------------------
+     */
+    'use strict';
+
+    (function (root) {
+      /* ================================================================
+       * 0. 通用工具
+       * ================================================================ */
+
+      function mkErr(code, message) {
+        var e = new Error(message);
+        e.code = code;
+        return e;
+      }
+
+      function decodeUtf8(bytes) {
+        if (typeof TextDecoder !== 'undefined') {
+          return new TextDecoder('utf-8').decode(bytes);
+        }
+        // 极端老环境兜底（实际只在浏览器跑，一般走不到）
+        var s = '';
+        for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+        return decodeURIComponent(escape(s));
+      }
+
+      function parseXml(xml) {
+        if (typeof DOMParser !== 'undefined') {
+          var doc = new DOMParser().parseFromString(xml, 'application/xml');
+          if (doc.getElementsByTagName('parsererror').length) {
+            throw mkErr('parse', 'XML 解析失败');
+          }
+          return doc.documentElement;
+        }
+        return fastXmlParse(xml);
+      }
+
+      /* ---------- 极简 XML 解析器（DOMParser 不可用时的回退） ---------- */
+
+      function makeXmlNode(name) {
+        var p = name.indexOf(':');
+        return {
+          nodeType: 1,
+          nodeName: name,
+          localName: p >= 0 ? name.slice(p + 1) : name,
+          attrs: Object.create(null),
+          childNodes: [],
+          firstChild: null,
+          lastChild: null,
+          nextSibling: null,
+          textContent: '',
+          getAttributeNS: function (ns, n) {
+            if (this.attrs[n] != null) return this.attrs[n];
+            for (var k in this.attrs) {
+              if (k.slice(k.lastIndexOf(':') + 1) === n) return this.attrs[k];
+            }
+            return null;
+          },
+          getAttribute: function (n) { return this.getAttributeNS('*', n); }
+        };
+      }
+
+      function decodeEntities(s) {
+        return String(s).replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos|nbsp);/g, function (m, e) {
+          if (e.charAt(0) === '#') {
+            var cp = e.charAt(1) === 'x' || e.charAt(1) === 'X'
+              ? parseInt(e.slice(2), 16)
+              : parseInt(e.slice(1), 10);
+            try { return String.fromCodePoint(cp); } catch (_) { return ''; }
+          }
+          return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[e] || m;
+        });
+      }
+
+      function findTagEnd(s, from) {
+        var q = 0;
+        for (var i = from; i < s.length; i++) {
+          var c = s.charAt(i);
+          if (q) { if (c === q) q = 0; }
+          else if (c === '"' || c === "'") q = c;
+          else if (c === '>') return i;
+        }
+        return s.length;
+      }
+
+      function fastXmlParse(xml) {
+        var fakeRoot = makeXmlNode('#document');
+        var stack = [fakeRoot];
+        var i = 0;
+        while (i < xml.length) {
+          var lt = xml.indexOf('<', i);
+          if (lt < 0) {
+            appendText(fakeRoot, decodeEntities(xml.slice(i)));
+            break;
+          }
+          if (lt > i) appendText(stack[stack.length - 1], decodeEntities(xml.slice(i, lt)));
+          if (xml.slice(lt, lt + 4) === '<!--') {
+            var ce = xml.indexOf('-->', lt + 4);
+            i = ce < 0 ? xml.length : ce + 3;
+            continue;
+          }
+          if (xml.slice(lt, lt + 9) === '<![CDATA[') {
+            var cd = xml.indexOf(']]>', lt + 9);
+            appendText(stack[stack.length - 1], xml.slice(lt + 9, cd < 0 ? xml.length : cd));
+            i = cd < 0 ? xml.length : cd + 3;
+            continue;
+          }
+          if (xml.slice(lt, lt + 2) === '<?' || xml.slice(lt, lt + 2) === '<!') {
+            var de = xml.indexOf('>', lt + 2);
+            i = de < 0 ? lt + 2 : de + 1;
+            continue;
+          }
+          var gt = findTagEnd(xml, lt + 1);
+          var inner = xml.slice(lt + 1, gt);
+          i = gt + 1;
+          if (inner.charAt(0) === '/') {
+            if (stack.length > 1) stack.pop();
+            continue;
+          }
+          var selfClose = /\/\s*$/.test(inner);
+          if (selfClose) inner = inner.replace(/\/\s*$/, '');
+          var m = /^([^\s/>]+)/.exec(inner);
+          if (!m) continue;
+          var node = makeXmlNode(m[1]);
+          var re = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+          var am;
+          var rest = inner.slice(m[0].length);
+          while ((am = re.exec(rest))) {
+            node.attrs[am[1]] = decodeEntities(am[2] !== undefined ? am[2] : am[3]);
+          }
+          appendChild(stack[stack.length - 1], node);
+          if (!selfClose) stack.push(node);
+        }
+        for (var k = 0; k < fakeRoot.childNodes.length; k++) {
+          if (fakeRoot.childNodes[k].nodeType === 1) return fakeRoot.childNodes[k];
+        }
+        return fakeRoot;
+      }
+
+      function appendChild(parent, node) {
+        parent.childNodes.push(node);
+        if (parent.lastChild) parent.lastChild.nextSibling = node;
+        else parent.firstChild = node;
+        parent.lastChild = node;
+      }
+
+      function appendText(parent, text) {
+        if (!text) return;
+        parent.textContent += text;
+        parent.childNodes.push({ nodeType: 3, textContent: text, nextSibling: null });
+      }
+
+      /* ---------- DOM 遍历辅助（同时兼容 DOMParser 节点与简易节点） ---------- */
+
+      function childrenOf(el) {
+        var out = [];
+        if (!el || !el.childNodes) return out;
+        for (var i = 0; i < el.childNodes.length; i++) {
+          if (el.childNodes[i].nodeType === 1) out.push(el.childNodes[i]);
+        }
+        return out;
+      }
+
+      function localName(node) {
+        if (!node) return '';
+        return node.localName || (node.nodeName || '').split(':').pop();
+      }
+
+      function named(el, name) {
+        var cs = childrenOf(el);
+        for (var i = 0; i < cs.length; i++) if (localName(cs[i]) === name) return cs[i];
+        return null;
+      }
+
+      function descendants(el, name, out) {
+        out = out || [];
+        var cs = childrenOf(el);
+        for (var i = 0; i < cs.length; i++) {
+          if (localName(cs[i]) === name) out.push(cs[i]);
+          descendants(cs[i], name, out);
+        }
+        return out;
+      }
+
+      function attr(node, name) {
+        if (!node) return null;
+        // 浏览器 DOM：getAttribute 接受限定名（如 'r:embed'、'r:id'），优先使用
+        if (node.getAttribute) {
+          var v = node.getAttribute(name);
+          if (v != null) return v;
+        }
+        // 浏览器 DOM：getAttributeNS 的 namespaceURI 不是通配符；按 localName 遍历属性兜底
+        if (node.attributes) {
+          for (var i = 0; i < node.attributes.length; i++) {
+            var a = node.attributes[i];
+            if (a.localName === name || a.name === name) return a.value;
+          }
+        }
+        // 简易解析器节点：其 getAttributeNS 支持 '*' 通配（见 makeXmlNode）
+        if (node.getAttributeNS) {
+          var v2 = node.getAttributeNS('*', name);
+          if (v2 != null) return v2;
+        }
+        return null;
+      }
+
+      function textOf(node) {
+        return node && node.textContent != null ? node.textContent : '';
+      }
+
+      function num(v, dflt) {
+        var n = parseFloat(v);
+        return isFinite(n) ? n : dflt;
+      }
+
+      /* ================================================================
+       * 1. 纯 JS inflate（deflate-raw 回退核心，支持 stored/fixed/dynamic）
+       * ================================================================ */
+
+      var LEN_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+        35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+      var LEN_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+        3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+      var DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129,
+        193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193,
+        12289, 16385, 24577];
+      var DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+        7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+      var CLEN_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+      var FIXED_LIT = (function () {
+        var a = new Uint8Array(288);
+        for (var i = 0; i <= 143; i++) a[i] = 8;
+        for (i = 144; i <= 255; i++) a[i] = 9;
+        for (i = 256; i <= 279; i++) a[i] = 7;
+        for (i = 280; i <= 287; i++) a[i] = 8;
+        return a;
+      })();
+      var FIXED_DIST = (function () {
+        var a = new Uint8Array(32);
+        for (var i = 0; i < a.length; i++) a[i] = 5;
+        return a;
+      })();
+
+      // 15 位直接查表；编码按 canonical 顺序分配，索引为反转位序
+      function buildHuffman(lengths) {
+        var max = 0, i;
+        for (i = 0; i < lengths.length; i++) if (lengths[i] > max) max = lengths[i];
+        if (!max) return null;
+        var count = new Int32Array(max + 1);
+        for (i = 0; i < lengths.length; i++) count[lengths[i]]++;
+        count[0] = 0;
+        var next = new Int32Array(max + 1);
+        var code = 0;
+        for (var l = 1; l <= max; l++) {
+          code = (code + count[l - 1]) << 1;
+          next[l] = code;
+        }
+        var table = new Int32Array(1 << 15);
+        for (var s = 0; s < lengths.length; s++) {
+          var len = lengths[s];
+          if (!len) continue;
+          var c = next[len]++;
+          var rev = 0;
+          for (var k = 0; k < len; k++) { rev = (rev << 1) | (c & 1); c >>>= 1; }
+          var entry = (len << 16) | s;
+          for (var idx = rev; idx < table.length; idx += 1 << len) table[idx] = entry;
+        }
+        return table;
+      }
+
+      function inflateRawJS(src) {
+        var b = { p: 0, v: 0, n: 0 };
+
+        function bits(n) {
+          while (b.n < n) {
+            if (b.p >= src.length) throw mkErr('parse', 'deflate: 数据提前结束');
+            b.v |= src[b.p++] << b.n;
+            b.n += 8;
+          }
+          var v = b.v & ((1 << n) - 1);
+          b.v >>>= n;
+          b.n -= n;
+          return v;
+        }
+
+        function decode(table) {
+          while (b.n < 15 && b.p < src.length) { b.v |= src[b.p++] << b.n; b.n += 8; }
+          var e = table[b.v & 32767];
+          if (!e) throw mkErr('parse', 'deflate: 无效的 Huffman 编码');
+          var l = e >>> 16;
+          if (l > b.n) throw mkErr('parse', 'deflate: 数据提前结束');
+          b.v >>>= l;
+          b.n -= l;
+          return e & 0xffff;
+        }
+
+        var out = new Uint8Array(Math.max(1024, src.length * 3));
+        var olen = 0;
+        function ensure(n) {
+          if (olen + n <= out.length) return;
+          var cap = out.length;
+          while (cap < olen + n) cap *= 2;
+          var nb = new Uint8Array(cap);
+          nb.set(out.subarray(0, olen));
+          out = nb;
+        }
+
+        var last = false;
+        while (!last) {
+          last = !!bits(1);
+          var type = bits(2);
+          if (type === 0) {
+            b.v = 0; b.n = 0; // 字节对齐
+            var lo = src[b.p++] | (src[b.p++] << 8);
+            var nl = src[b.p++] | (src[b.p++] << 8);
+            if (((lo ^ 0xffff) & 0xffff) !== nl) throw mkErr('parse', 'deflate: 存储块长度校验失败');
+            ensure(lo);
+            if (b.p + lo > src.length) throw mkErr('parse', 'deflate: 存储块越界');
+            out.set(src.subarray(b.p, b.p + lo), olen);
+            olen += lo;
+            b.p += lo;
+          } else if (type === 1 || type === 2) {
+            var litTree, distTree;
+            if (type === 1) {
+              litTree = buildHuffman(FIXED_LIT);
+              distTree = buildHuffman(FIXED_DIST);
+            } else {
+              var hlit = bits(5) + 257;
+              var hdist = bits(5) + 1;
+              var hclen = bits(4) + 4;
+              var cl = new Uint8Array(19);
+              for (var ci = 0; ci < hclen; ci++) cl[CLEN_ORDER[ci]] = bits(3);
+              var clTree = buildHuffman(cl);
+              var lens = new Uint8Array(hlit + hdist);
+              var li = 0;
+              while (li < lens.length) {
+                var sym = decode(clTree);
+                if (sym < 16) lens[li++] = sym;
+                else if (sym === 16) {
+                  if (!li) throw mkErr('parse', 'deflate: 重复长度无前值');
+                  var prev = lens[li - 1], r2 = bits(2) + 3;
+                  while (r2-- > 0) lens[li++] = prev;
+                } else if (sym === 17) {
+                  var r3 = bits(3) + 3;
+                  while (r3-- > 0) lens[li++] = 0;
+                } else {
+                  var r7 = bits(7) + 11;
+                  while (r7-- > 0) lens[li++] = 0;
+                }
+              }
+              litTree = buildHuffman(lens.subarray(0, hlit));
+              distTree = buildHuffman(lens.subarray(hlit));
+            }
+            for (;;) {
+              var s = decode(litTree);
+              if (s < 256) {
+                ensure(1);
+                out[olen++] = s;
+              } else if (s === 256) {
+                break;
+              } else {
+                var k = s - 257;
+                if (k >= LEN_BASE.length) throw mkErr('parse', 'deflate: 无效长度编码');
+                var len = LEN_BASE[k] + bits(LEN_EXTRA[k]);
+                var ds = decode(distTree);
+                if (ds >= DIST_BASE.length) throw mkErr('parse', 'deflate: 无效距离编码');
+                var dist = DIST_BASE[ds] + bits(DIST_EXTRA[ds]);
+                if (dist > olen) throw mkErr('parse', 'deflate: 距离超出输出范围');
+                ensure(len);
+                for (var j = 0; j < len; j++) {
+                  out[olen] = out[olen - dist];
+                  olen++;
+                }
+              }
+            }
+          } else {
+            throw mkErr('parse', 'deflate: 保留的块类型');
+          }
+        }
+        return out.subarray(0, olen);
+      }
+
+      /* ================================================================
+       * 2. 能力检测 + 解压
+       * ================================================================ */
+
+      // "ok" 的 deflate-raw 字节：cb cf 06 00（用 Z_FIXED 策略生成，行为最稳定）
+      var DS_PROBE = new Uint8Array([0xcb, 0xcf, 0x06, 0x00]);
+
+      // PPTX（ZIP）条目用的是裸 deflate 流，只能用 'deflate-raw'。
+      // 绝不能回退到 'deflate'——那是带 zlib 头的格式，解压裸流会得到错误数据。
+      // 所以这里只探测 deflate-raw，不支持就返回 null，交给纯 JS inflate 回退。
+      async function detectDecompressionStream() {
+        if (typeof DecompressionStream === 'undefined' || typeof Response === 'undefined' || typeof Blob === 'undefined') return null;
+        try {
+          var probeStream = new Blob([DS_PROBE]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+          var probe = await new Response(probeStream).arrayBuffer();
+          if (new TextDecoder().decode(probe) === 'ok') return 'deflate-raw';
+        } catch (_) { /* 不支持 deflate-raw，走纯 JS 回退 */ }
+        return null;
+      }
+
+      async function inflateBytes(bytes, fmt) {
+        if (fmt) {
+          var ds = new DecompressionStream(fmt);
+          var stream = new Blob([bytes]).stream().pipeThrough(ds);
+          return new Uint8Array(await new Response(stream).arrayBuffer());
+        }
+        return inflateRawJS(bytes);
+      }
+
+      /* ================================================================
+       * 3. ZIP 读取（central directory + local header）
+       * ================================================================ */
+
+      function decodeZipName(bytes, flags) {
+        if (flags & 0x800) return decodeUtf8(bytes);
+        var s = decodeUtf8(bytes);
+        if (s.indexOf('\ufffd') >= 0) {
+          var latin = '';
+          for (var i = 0; i < bytes.length; i++) latin += String.fromCharCode(bytes[i]);
+          return latin;
+        }
+        return s;
+      }
+
+      function zip64Extra(extra, csize, usize, localOff) {
+        if (!extra || !extra.length) return [csize, usize, localOff];
+        var p = 0;
+        while (p + 4 <= extra.length) {
+          var id = extra[p] | (extra[p + 1] << 8);
+          var sz = extra[p + 2] | (extra[p + 3] << 8);
+          var body = p + 4;
+          if (id === 1) {
+            var q = body;
+            function take64(old, need) {
+              if (need && q + 8 <= body + sz) {
+                var v = Number(extra[q] | (extra[q + 1] << 8) | (extra[q + 2] << 16) | (extra[q + 3] << 24));
+                v += Number(extra[q + 4] | (extra[q + 5] << 8) | (extra[q + 6] << 16) | (extra[q + 7] << 24)) * 4294967296;
+                q += 8;
+                return v;
+              }
+              return old;
+            }
+            // 顺序固定：uncompressed size, compressed size, local header offset
+            var u = take64(usize, usize === 0xffffffff);
+            var c = take64(csize, csize === 0xffffffff);
+            var o = take64(localOff, localOff === 0xffffffff);
+            return [c, u, o];
+          }
+          p = body + sz;
+        }
+        return [csize, usize, localOff];
+      }
+
+      async function readZip(bytes, fmt, onEntry) {
+        var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        var len = bytes.length;
+        if (len < 22) throw mkErr('unsupported', '文件过小，不是有效的 PPTX');
+
+        // 1) 找 EOCD（签名 0x06054b50），允许尾部注释
+        var eocd = -1;
+        var minPos = Math.max(0, len - 22 - 65535);
+        for (var p = len - 22; p >= minPos; p--) {
+          if (dv.getUint32(p, true) === 0x06054b50) {
+            eocd = p;
+            if (dv.getUint16(p + 20, true) === len - p - 22) break; // 注释长度吻合，优先
+          }
+        }
+        if (eocd < 0) throw mkErr('unsupported', '找不到 ZIP 结束记录（EOCD）');
+
+        var count = dv.getUint16(eocd + 10, true);
+        var cdSize = dv.getUint32(eocd + 12, true);
+        var cdOff = dv.getUint32(eocd + 16, true);
+
+        // 2) ZIP64（可选支持，仍用 Number 读取低 53 位；小于 4GB 的 pptx 走常规路径）
+        if (count === 0xffff || cdSize === 0xffffffff || cdOff === 0xffffffff) {
+          var loc = eocd - 20;
+          if (loc >= 0 && dv.getUint32(loc, true) === 0x07064b50) {
+            var z64 = dv.getUint32(loc + 8, true);
+            if (z64 <= len - 56 && dv.getUint32(z64, true) === 0x06064b50) {
+              count = Number(dv.getBigUint64(z64 + 32, true));
+              cdSize = Number(dv.getBigUint64(z64 + 40, true));
+              cdOff = Number(dv.getBigUint64(z64 + 48, true));
+              if (z64 - cdSize >= 0) eocd = z64; // CD 紧邻 ZIP64 EOCD 之前
+            }
+          }
+        }
+
+        // 3) 计算 central directory 实际位置与偏移修正（兼容前置了数据的 ZIP）
+        var cdStart = eocd - cdSize;
+        if (cdStart < 0 || cdStart > len) cdStart = cdOff;
+        var shift = cdStart - cdOff;
+        if (!isFinite(shift) || shift < 0 || shift > len) shift = 0;
+
+        // 4) 读 central directory
+        var entries = new Map();
+        var pos = cdStart;
+        for (var i = 0; i < count; i++) {
+          if (pos + 46 > len || dv.getUint32(pos, true) !== 0x02014b50) {
+            throw mkErr('parse', 'ZIP 中央目录损坏');
+          }
+          var flags = dv.getUint16(pos + 8, true);
+          var method = dv.getUint16(pos + 10, true);
+          var csize = dv.getUint32(pos + 20, true);
+          var usize = dv.getUint32(pos + 24, true);
+          var nameLen = dv.getUint16(pos + 28, true);
+          var extraLen = dv.getUint16(pos + 30, true);
+          var commentLen = dv.getUint16(pos + 32, true);
+          var local = dv.getUint32(pos + 42, true);
+          var nameBytes = bytes.subarray(pos + 46, pos + 46 + nameLen);
+          var extra = bytes.subarray(pos + 46 + nameLen, pos + 46 + nameLen + extraLen);
+          var fixed = zip64Extra(extra, csize, usize, local);
+          csize = fixed[0]; usize = fixed[1]; local = fixed[2];
+          var name = decodeZipName(nameBytes, flags);
+          entries.set(name, {
+            flags: flags,
+            method: method,
+            csize: csize,
+            usize: usize,
+            localOff: local + shift
+          });
+          pos += 46 + nameLen + extraLen + commentLen;
+        }
+
+        // 5) 按需解压某个 entry
+        async function getEntry(path) {
+          var e = entries.get(path);
+          if (!e) return null;
+          if (e.flags & 1) throw mkErr('parse', 'ZIP 条目已加密，无法解析：' + path);
+          var lp = e.localOff;
+          if (lp + 30 > len || dv.getUint32(lp, true) !== 0x04034b50) {
+            throw mkErr('parse', 'ZIP 本地文件头损坏：' + path);
+          }
+          var lNameLen = dv.getUint16(lp + 26, true);
+          var lExtraLen = dv.getUint16(lp + 28, true);
+          var dataStart = lp + 30 + lNameLen + lExtraLen;
+          if (dataStart + e.csize > len) throw mkErr('parse', 'ZIP 数据越界：' + path);
+          var comp = bytes.subarray(dataStart, dataStart + e.csize);
+          var out;
+          if (e.method === 0) {
+            out = comp.slice(); // store：复制一份，避免共享底层大 buffer
+          } else if (e.method === 8) {
+            out = await inflateBytes(comp, fmt);
+          } else {
+            throw mkErr('unsupported', '不支持的 ZIP 压缩方法 ' + e.method + '：' + path);
+          }
+          if (onEntry) onEntry();
+          return out;
+        }
+
+        return { names: Array.from(entries.keys()), getEntry: getEntry };
+      }
+
+      /* ================================================================
+       * 4. PPTX 结构解析辅助
+       * ================================================================ */
+
+      function normalizeTarget(target, baseDir) {
+        if (!target) return null;
+        target = target.split('#')[0].trim();
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target)) return null; // 外部链接
+        var parts = target.charAt(0) === '/' ? [] : (baseDir ? baseDir.split('/').filter(Boolean) : []);
+        var segs = target.split('/');
+        for (var i = 0; i < segs.length; i++) {
+          var s = segs[i];
+          if (!s || s === '.') continue;
+          if (s === '..') { parts.pop(); continue; }
+          try { s = decodeURIComponent(s); } catch (_) { /* 保留原样 */ }
+          parts.push(s);
+        }
+        return parts.join('/');
+      }
+
+      // 关系文件解析：rId -> { target, type }
+      async function loadRels(zip, relsPath) {
+        var map = new Map();
+        var bytes = await zip.getEntry(relsPath);
+        if (!bytes) return map;
+        var root = parseXml(decodeUtf8(bytes));
+        var list = descendants(root, 'Relationship');
+        for (var i = 0; i < list.length; i++) {
+          var id = attr(list[i], 'Id');
+          var target = attr(list[i], 'Target');
+          var type = attr(list[i], 'Type') || '';
+          if (id && target) map.set(id, { target: target, type: type });
+        }
+        return map;
+      }
+
+      var SCHEME_COLOR = {
+        tx1: '#000000', bg1: '#FFFFFF', tx2: '#44546A', bg2: '#E7E6E6',
+        accent1: '#4472C4', accent2: '#ED7D31', accent3: '#A5A5A5',
+        accent4: '#FFC000', accent5: '#5B9BD5', accent6: '#70AD47',
+        hlink: '#0563C1', folHlink: '#954F72', phClr: '#000000', dk1: '#000000', lt1: '#FFFFFF'
+      };
+
+      // 从某个带 fill 的元素（rPr / pPr / bgPr）里取颜色
+      function colorOf(fillParent, dflt) {
+        if (!fillParent) return dflt;
+        var solid = descendants(fillParent, 'solidFill')[0];
+        if (!solid) return dflt;
+        var srgb = named(solid, 'srgbClr');
+        if (srgb) {
+          var v = attr(srgb, 'val');
+          if (v && /^[0-9a-fA-F]{6}$/.test(v)) return '#' + v;
+        }
+        var scheme = named(solid, 'schemeClr');
+        if (scheme) {
+          var key = attr(scheme, 'val');
+          if (SCHEME_COLOR[key]) return SCHEME_COLOR[key];
+        }
+        var prst = named(solid, 'prstClr');
+        if (prst) return attr(prst, 'val') || dflt;
+        var sys = named(solid, 'sysClr');
+        if (sys) return attr(sys, 'lastClr') || dflt;
+        return dflt;
+      }
+
+      function firstXfrm(node, path) {
+        // node -> path(数组) -> xfrm -> off/ext
+        var cur = node;
+        for (var i = 0; i < path.length; i++) {
+          cur = named(cur, path[i]);
+          if (!cur) return null;
+        }
+        return named(cur, 'xfrm');
+      }
+
+      function rectOf(xfrm, W, H) {
+        var off = xfrm ? named(xfrm, 'off') : null;
+        var ext = xfrm ? named(xfrm, 'ext') : null;
+        return {
+          x: num(off && attr(off, 'x'), 0),
+          y: num(off && attr(off, 'y'), 0),
+          w: num(ext && attr(ext, 'cx'), 9144000),
+          h: num(ext && attr(ext, 'cy'), 6858000)
+        };
+      }
+
+      /* ================================================================
+       * 5. 浏览器绘图工具
+       * ================================================================ */
+
+      function createCanvas(w, h) {
+        if (typeof OffscreenCanvas !== 'undefined') {
+          try { return new OffscreenCanvas(w, h); } catch (_) { /* 回退 DOM canvas */ }
+        }
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        return c;
+      }
+
+      async function canvasToBlob(canvas) {
+        if (typeof canvas.convertToBlob === 'function') {
+          return await canvas.convertToBlob({ type: 'image/png' });
+        }
+        return await new Promise(function (resolve, reject) {
+          canvas.toBlob(function (b) {
+            if (b) resolve(b);
+            else reject(mkErr('parse', 'PNG 导出失败'));
+          }, 'image/png');
+        });
+      }
+
+      function mimeOf(path) {
+        var ext = (path.split('.').pop() || '').toLowerCase();
+        return ({
+          png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+          gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp',
+          svg: 'image/svg+xml'
+        })[ext] || 'application/octet-stream';
+      }
+
+      async function decodeImage(blob) {
+        if (typeof createImageBitmap === 'function') {
+          try { return await createImageBitmap(blob); } catch (_) { /* 回退 Image */ }
+        }
+        return await new Promise(function (resolve, reject) {
+          var url = URL.createObjectURL(blob);
+          var img = new Image();
+          img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+          img.onerror = function () { URL.revokeObjectURL(url); reject(mkErr('parse', '图片解码失败')); };
+          img.src = url;
+        });
+      }
+
+      /* ================================================================
+       * 6. 主流程
+       * ================================================================ */
+
+      async function parseAndRender(file, onProgress) {
+        var progress = typeof onProgress === 'function' ? onProgress : function () {};
+        try {
+          if (!file || typeof file.arrayBuffer !== 'function') {
+            throw mkErr('parse', '无效的文件对象');
+          }
+          var fileName = (file.name || '').toLowerCase();
+          if (fileName.endsWith('.ppt') && !fileName.endsWith('.pptx')) {
+            throw mkErr('unsupported', '不支持旧版 .ppt 格式，请先另存为 .pptx');
+          }
+          var buf = await file.arrayBuffer();
+          var bytes = new Uint8Array(buf);
+          if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+            throw mkErr('unsupported', '不是有效的 PPTX（ZIP）文件');
+          }
+
+          progress(0, 0, '解压');
+          var fmt = await detectDecompressionStream();
+          // 先统计 ZIP 条目总数，让 '解压' 阶段也能给出 done/total
+          var peek = await readZip(bytes, fmt, null);
+          var zipTotal = peek.names.length;
+          var zipDone = 0;
+          var zip = await readZip(bytes, fmt, function () { progress(++zipDone, zipTotal, '解压'); });
+
+          async function text(path) {
+            var b = await zip.getEntry(path);
+            if (!b) throw mkErr('parse', 'PPTX 缺少必需文件：' + path);
+            return decodeUtf8(b);
+          }
+
+          // ---- 幻灯片尺寸 ----
+          var presRoot = parseXml(await text('ppt/presentation.xml'));
+          var sldSz = descendants(presRoot, 'sldSz')[0];
+          var cx = num(sldSz && attr(sldSz, 'cx'), 12192000);
+          var cy = num(sldSz && attr(sldSz, 'cy'), 6858000);
+          if (!(cx > 0) || !(cy > 0)) { cx = 12192000; cy = 6858000; }
+          var W = 1280;
+          var H = Math.round(W * cy / cx);
+          if (!(H > 0)) H = 720;
+          var sx = W / cx;
+          var sy = H / cy;
+          // 字号换算：sz 为百分之一磅，1pt = 1/72 英寸，1 英寸 = 914400 EMU。
+          // 画布每 EMU 占 sx 像素 → 每磅占 sx*914400/72 像素。
+          // 即 fpx = sz/100*(96/72)*scale，其中 scale = sx*914400/96。
+          var fontScale = sx * 914400 / 96;
+
+          // ---- 幻灯片顺序 ----
+          var presRels = await loadRels(zip, 'ppt/_rels/presentation.xml.rels');
+          var sldIds = [];
+          var idLists = descendants(presRoot, 'sldIdLst');
+          for (var il = 0; il < idLists.length; il++) {
+            var cs = childrenOf(idLists[il]);
+            for (var ic = 0; ic < cs.length; ic++) {
+              if (localName(cs[ic]) === 'sldId') {
+                var rid = attr(cs[ic], 'id') || attr(cs[ic], 'r:id');
+                if (rid) sldIds.push(rid);
+              }
+            }
+          }
+          var slidePaths = [];
+          if (sldIds.length) {
+            for (var si = 0; si < sldIds.length; si++) {
+              var rel = presRels.get(sldIds[si]);
+              var sp = rel ? normalizeTarget(rel.target, 'ppt') : null;
+              if (sp) slidePaths.push(sp);
+            }
+          }
+          if (!slidePaths.length) {
+            // 兜底：按 slideN.xml 数字排序
+            slidePaths = zip.names
+              .filter(function (n) { return /^ppt\/slides\/slide\d+\.xml$/.test(n); })
+              .sort(function (a, b) {
+                return parseInt(a.match(/(\d+)\.xml$/)[1], 10) - parseInt(b.match(/(\d+)\.xml$/)[1], 10);
+              });
+          }
+          if (!slidePaths.length) throw mkErr('parse', 'PPTX 中未找到任何幻灯片');
+
+          progress(0, slidePaths.length, '渲染');
+
+          var pages = [];
+          var bitmapCache = new Map(); // path -> decoded bitmap
+
+          for (var page = 0; page < slidePaths.length; page++) {
+            var slidePath = slidePaths[page];
+            var slideRoot = parseXml(await text(slidePath));
+            var relsPath = slidePath.replace(/([^/]+)$/, '_rels/$1.rels');
+            var slideRels = await loadRels(zip, relsPath);
+
+            var canvas = createCanvas(W, H);
+            var ctx = canvas.getContext('2d');
+
+            // 背景
+            var bg = descendants(slideRoot, 'bg')[0];
+            var bgColor = '#FFFFFF';
+            if (bg) bgColor = colorOf(bg, '#FFFFFF');
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, W, H);
+
+            // 收集图片与文字，按 spTree 顺序（近似 z-order）
+            var spTree = named(named(slideRoot, 'cSld'), 'spTree') || slideRoot;
+
+            function identity() {
+              // 根变换：把 EMU 坐标映射到画布像素（grpSp 在此基础上叠加缩放）
+              return {
+                sx: sx, sy: sy,
+                map: function (x, y) { return [x * sx, y * sy]; }
+              };
+            }
+            function compose(parent, off, ext, chOff, chExt) {
+              var ox = num(off && attr(off, 'x'), 0);
+              var oy = num(off && attr(off, 'y'), 0);
+              var ex = num(ext && attr(ext, 'cx'), 1) || 1;
+              var ey = num(ext && attr(ext, 'cy'), 1) || 1;
+              var chx = num(chOff && attr(chOff, 'x'), 0);
+              var chy = num(chOff && attr(chOff, 'y'), 0);
+              var chcx = num(chExt && attr(chExt, 'cx'), ex) || ex;
+              var chcy = num(chExt && attr(chExt, 'cy'), ey) || ey;
+              var gsx = ex / chcx;
+              var gsy = ey / chcy;
+              return {
+                sx: parent.sx * gsx,
+                sy: parent.sy * gsy,
+                map: function (x, y) {
+                  var a = parent.map((x - chx) * gsx + ox, (y - chy) * gsy + oy);
+                  return a;
+                }
+              };
+            }
+
+            function mapRect(raw, tr) {
+              var tl = tr.map(raw.x, raw.y);
+              return { x: tl[0], y: tl[1], w: raw.w * tr.sx, h: raw.h * tr.sy };
+            }
+
+            function drawTextShape(shape, tr) {
+              var xfrm = firstXfrm(shape, ['spPr']);
+              var raw = rectOf(xfrm, W, H);
+              var box = mapRect(raw, tr);
+              var txBody = named(shape, 'txBody');
+              if (!txBody) return;
+              var paras = descendants(txBody, 'p');
+              if (!paras.length) paras = childrenOf(txBody).filter(function (n) { return localName(n) === 'p'; });
+              ctx.save();
+              ctx.beginPath();
+              ctx.rect(box.x, box.y, Math.max(0, box.w), Math.max(0, box.h));
+              ctx.clip();
+              ctx.textBaseline = 'alphabetic';
+
+              var lineY = box.y;
+              for (var pi = 0; pi < paras.length; pi++) {
+                var para = paras[pi];
+                var pPr = named(para, 'pPr');
+                var defRPr = pPr ? named(pPr, 'defRPr') : null;
+                var algn = pPr ? (attr(pPr, 'algn') || '') : '';
+                var baseColor = colorOf(defRPr, '#000000');
+                var baseSz = num(attr(defRPr, 'sz'), 1800);
+                var baseBold = attr(defRPr, 'b') === '1';
+
+                var chunks = [];
+                var pcs = childrenOf(para);
+                for (var ci = 0; ci < pcs.length; ci++) {
+                  var c = pcs[ci];
+                  var ln = localName(c);
+                  if (ln === 'br') {
+                    chunks.push({ text: '', br: true, sz: baseSz, color: baseColor, bold: baseBold });
+                    continue;
+                  }
+                  if (ln === 'r' || ln === 'fld') {
+                    var rPr = named(c, 'rPr');
+                    var tNode = descendants(c, 't')[0];
+                    var txt = tNode ? textOf(tNode) : '';
+                    if (!txt) continue;
+                    chunks.push({
+                      text: txt,
+                      sz: num(attr(rPr, 'sz'), baseSz),
+                      color: colorOf(rPr, baseColor),
+                      bold: attr(rPr, 'b') === '1' ? true : baseBold,
+                      br: false
+                    });
+                  }
+                }
+                if (!chunks.length) continue;
+
+                // 逐行绘制：按 \n / <a:br> 切分，支持同一行多段不同样式
+                var lines = [[]];
+                for (var q = 0; q < chunks.length; q++) {
+                  var ch = chunks[q];
+                  var segs = ch.text.split('\n');
+                  for (var gi = 0; gi < segs.length; gi++) {
+                    if (gi > 0 || ch.br) lines.push([]);
+                    if (segs[gi]) {
+                      lines[lines.length - 1].push({
+                        text: segs[gi], sz: ch.sz, color: ch.color, bold: ch.bold
+                      });
+                    }
+                  }
+                }
+
+                for (var li2 = 0; li2 < lines.length; li2++) {
+                  var line = lines[li2];
+                  if (!line.length) { lineY += baseSz / 100 * 1.25 * fontScale; continue; }
+                  var maxSz = 0;
+                  var totalW = 0;
+                  for (var mi = 0; mi < line.length; mi++) {
+                    var seg = line[mi];
+                    var fpx = Math.max(4, Math.min(400, seg.sz / 100 * 96 / 72 * fontScale));
+                    seg.px = fpx;
+                    ctx.font = (seg.bold ? 'bold ' : '') + fpx + 'px sans-serif';
+                    seg.width = ctx.measureText(seg.text).width;
+                    totalW += seg.width;
+                    if (fpx > maxSz) maxSz = fpx;
+                  }
+                  var lineH = Math.max(maxSz * 1.2, 8);
+                  lineY += lineH;
+                  var startX = box.x + 2;
+                  if (algn === 'ctr') startX = box.x + (box.w - totalW) / 2;
+                  else if (algn === 'r') startX = box.x + box.w - totalW - 2;
+                  var cursor = startX;
+                  for (var ni = 0; ni < line.length; ni++) {
+                    var seg2 = line[ni];
+                    ctx.font = (seg2.bold ? 'bold ' : '') + seg2.px + 'px sans-serif';
+                    ctx.fillStyle = seg2.color;
+                    ctx.fillText(seg2.text, cursor, lineY);
+                    cursor += seg2.width;
+                  }
+                }
+                lineY += 2;
+              }
+              ctx.restore();
+            }
+
+            var pendingImages = [];
+
+            function walk(node, tr) {
+              var cs = childrenOf(node);
+              for (var i = 0; i < cs.length; i++) {
+                var c = cs[i];
+                var ln = localName(c);
+                if (ln === 'sp') {
+                  drawTextShape(c, tr);
+                } else if (ln === 'pic') {
+                  pendingImages.push({ node: c, tr: tr });
+                } else if (ln === 'grpSp') {
+                  var gx = firstXfrm(c, ['grpSpPr']);
+                  var ntr = tr;
+                  if (gx) {
+                    var gOff = named(gx, 'off'), gExt = named(gx, 'ext');
+                    var gchOff = named(gx, 'chOff'), gchExt = named(gx, 'chExt');
+                    ntr = compose(tr, gOff, gExt, gchOff, gchExt);
+                  }
+                  walk(c, ntr);
+                } else if (ln === 'spTree') {
+                  walk(c, tr);
+                }
+                // graphicFrame（表格/图表）、cxnSp（连接线）：近似渲染器跳过
+              }
+            }
+            walk(spTree, identity());
+
+            for (var ii = 0; ii < pendingImages.length; ii++) {
+              var pic = pendingImages[ii];
+              var blip = descendants(pic.node, 'blip')[0];
+              var embed = blip ? (attr(blip, 'embed') || attr(blip, 'r:embed')) : null;
+              if (!embed) continue;
+              var rel = slideRels.get(embed);
+              if (!rel) continue;
+              var mediaPath = normalizeTarget(rel.target, 'ppt/slides');
+              if (!mediaPath || !/\.(png|jpe?g|gif|bmp|webp)$/i.test(mediaPath)) continue;
+              var imgBytes = await zip.getEntry(mediaPath);
+              if (!imgBytes) continue;
+              var bitmap = bitmapCache.get(mediaPath);
+              if (!bitmap) {
+                bitmap = await decodeImage(new Blob([imgBytes], { type: mimeOf(mediaPath) }));
+                bitmapCache.set(mediaPath, bitmap);
+              }
+              var pxfrm = firstXfrm(pic.node, ['spPr']);
+              var pbox = mapRect(rectOf(pxfrm, W, H), pic.tr);
+              if (pbox.w > 0 && pbox.h > 0) {
+                ctx.drawImage(bitmap, pbox.x, pbox.y, pbox.w, pbox.h);
+              }
+            }
+
+            pages.push(await canvasToBlob(canvas));
+            progress(page + 1, slidePaths.length, '渲染');
+          }
+
+          return { pages: pages };
+        } catch (err) {
+          if (err && (err.code === 'unsupported' || err.code === 'parse')) throw err;
+          throw mkErr('parse', err && err.message ? err.message : String(err));
+        }
+      }
+
+      root.__VmixPptx = { parseAndRender: parseAndRender };
+    })(typeof window !== 'undefined' ? window : globalThis);
+
     const zh = {
       label: '导播台', title: '模拟切换台',
       program: '节目', preview: '预览', cut: '切换', auto: '过渡',
@@ -50,10 +1053,10 @@ window.__ModuleLoader__.load({
       shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=过渡 · 1-9=选预览',
       // 新增：媒体（图片/视频）
       media: '媒体', addMedia: '添加图片/视频', uploadMedia: '导入文件',
-      uploadFail: '导入失败，请重试。', unsupportedFormat: '不支持该文件格式，请导入图片或常见视频文件。', noMedia: '该输入源暂无媒体。',
+      uploadFail: '导入失败，请重试。', unsupportedFormat: '不支持该文件格式，请导入图片、常见视频或 .pptx 演示文稿。', noMedia: '该输入源暂无媒体。',
       mediaImage: '图片', mediaVideo: '视频', mediaNone: '无媒体',
       play: '播放', pause: '暂停', loop: '循环', clearMedia: '清除媒体',
-      mediaLoading: '导入中…', selectMedia: '选择本地图片或视频文件',
+      mediaLoading: '导入中…', selectMedia: '选择本地图片、视频或 PPTX 文件',
       programTransport: '节目播放控制', noPgmVideo: '节目源暂无视频，点 📁 导入', stop: '停止', seek: '播放进度', replay: '重播',
       previewTransport: '预览播放控制', noPvVideo: '预览源暂无视频，点 📁 导入',
       settings: '源设置', autoPlay: '切换后自动播放', autoReplay: '切换后从头重播', settingsHint: '仅对该源生效',
@@ -64,7 +1067,7 @@ window.__ModuleLoader__.load({
       configSaved: '配置已导出为文件', configLoaded: '配置已导入', configInvalid: '配置文件无效或格式错误。', configMigrated: '已把旧字幕叠加配置迁移到叠加通道。',
       configHint: '配置包含所有输入源与设置，不含媒体文件本体；导入后请重新导入各源的媒体。',
       mediaMissing: '以下源的媒体在输出服务上不存在，请重新导入：',
-      dropHint: '也可直接把图片/视频文件拖入本面板，自动生成输入源。', dropAdded: '已添加输入源', dropOver: '松开以添加输入源', kindImage: '图片', kindVideo: '视频',
+      dropHint: '也可直接把图片/视频/PPTX 文件拖入本面板，自动生成输入源。', dropAdded: '已添加输入源', dropOver: '松开以添加输入源', kindImage: '图片', kindVideo: '视频',
       close: '关闭', settingsFor: '设置对象', help: '帮助',
       // vMix 通道式叠层
       ovChannels: '叠加通道', channel: '通道', selectSource: '选择输入源', noSource: '（无）',
@@ -87,6 +1090,13 @@ window.__ModuleLoader__.load({
       playlistAddSource: '加入列表', playlistAddAll: '加入全部源',
       playlistDup: '该源已在列表中', playlistAdded: '已加入列表', playlistAddedAll: '已加入 {n} 个源',
       playlistDropHint: '把源卡片拖到这里即可加入，或点源卡片上的「▤ 加入列表」',
+      mediaPpt: 'PPT', pptMode: '演示文稿', pptImporting: '正在解析 PPT…',
+      pptPrev: '上一页', pptNext: '下一页', pptPage: '第 {n}/{total} 页',
+      pptAuto: '自动翻页', pptInterval: '翻页间隔(秒)',
+      pptUnsupported: '仅支持 .pptx 格式（旧版 .ppt 请先另存为 .pptx）。',
+      pptParseFail: 'PPT 解析失败，请确认文件未加密且包含幻灯片。',
+      pptLoaded: '已导入 PPT，共 {n} 页', pptNoSlides: 'PPT 中没有幻灯片',
+      pptTip: '导入后自动转成逐页图片，翻页即切换画面。',
     };
     const en = {
       label: 'vMix director', title: 'Simulated switcher',
@@ -125,10 +1135,10 @@ window.__ModuleLoader__.load({
       shortcuts: 'Shortcuts', shortcutHint: 'Space=CUT · Enter=AUTO · 1-9=preview',
       // Media (image/video)
       media: 'Media', addMedia: 'Image / video', uploadMedia: 'Import file',
-      uploadFail: 'Import failed. Please retry.', unsupportedFormat: 'Unsupported file type. Import an image or a common video file.', noMedia: 'No media on this input.',
+      uploadFail: 'Import failed. Please retry.', unsupportedFormat: 'Unsupported file type. Import an image, a common video, or a .pptx presentation.', noMedia: 'No media on this input.',
       mediaImage: 'Image', mediaVideo: 'Video', mediaNone: 'No media',
       play: 'Play', pause: 'Pause', loop: 'Loop', clearMedia: 'Clear media',
-      mediaLoading: 'Importing…', selectMedia: 'Select a local image or video file',
+      mediaLoading: 'Importing…', selectMedia: 'Select a local image, video or PPTX file',
       programTransport: 'Program playback', noPgmVideo: 'No video on the program source. Click 📁 to import.', stop: 'Stop', seek: 'Seek', replay: 'Replay',
       previewTransport: 'Preview playback', noPvVideo: 'No video on the preview source. Click 📁 to import.',
       settings: 'Source settings', autoPlay: 'Auto-play when switched', autoReplay: 'Replay from start when switched', settingsHint: 'Applies to this source only',
@@ -138,7 +1148,7 @@ window.__ModuleLoader__.load({
       configSaved: 'Configuration exported to file', configLoaded: 'Configuration imported', configInvalid: 'Invalid or malformed configuration file.', configMigrated: 'Migrated legacy title overlay settings into overlay channels.',
       configHint: 'Config includes all inputs and settings, not the media files themselves; re-import each source media after importing.',
       mediaMissing: 'Media missing on the output service for these sources, please re-import:',
-      dropHint: 'You can also drag image/video files onto this panel to create inputs.', dropAdded: 'Added input', dropOver: 'Release to add inputs', kindImage: 'Image', kindVideo: 'Video',
+      dropHint: 'You can also drag image/video/PPTX files onto this panel to create inputs.', dropAdded: 'Added input', dropOver: 'Release to add inputs', kindImage: 'Image', kindVideo: 'Video',
       // Layer order
       close: 'Close', settingsFor: 'Settings for', help: 'Help',
       // vMix-style overlay channels
@@ -162,6 +1172,13 @@ window.__ModuleLoader__.load({
       playlistAddSource: 'Add to list', playlistAddAll: 'Add all sources',
       playlistDup: 'Source already in list', playlistAdded: 'Added to list', playlistAddedAll: 'Added {n} sources',
       playlistDropHint: 'Drag source cards here, or click Add to list (▤) on a source card',
+      mediaPpt: 'PPT', pptMode: 'Presentation', pptImporting: 'Parsing PPT…',
+      pptPrev: 'Previous slide', pptNext: 'Next slide', pptPage: 'Slide {n}/{total}',
+      pptAuto: 'Auto advance', pptInterval: 'Advance interval (s)',
+      pptUnsupported: 'Only .pptx is supported (save legacy .ppt as .pptx first).',
+      pptParseFail: 'Failed to parse PPT. Ensure it is not encrypted and has slides.',
+      pptLoaded: 'PPT imported, {n} slides', pptNoSlides: 'No slides in PPT',
+      pptTip: 'Converted to per-slide images; flipping pages switches the picture.',
     };
 
     const PALETTE = ['#3f6fd8', '#2f9e77', '#b07a35', '#8e5bb5', '#c0455f', '#2f8fa8', '#7a8b2f', '#a85f2f'];
@@ -254,6 +1271,9 @@ window.__ModuleLoader__.load({
         if (x.volume !== undefined && (typeof x.volume !== 'number' || !isFinite(x.volume) || x.volume < 0 || x.volume > 100)) return false;
         if (x.mediaKind !== undefined && typeof x.mediaKind !== 'string') return false;
         if (x.mediaUrl !== undefined && typeof x.mediaUrl !== 'string') return false;
+        if (x.pptSlides !== undefined && (!Array.isArray(x.pptSlides) || x.pptSlides.some((u) => typeof u !== 'string'))) return false;
+        if (x.pptSlide !== undefined && (!Number.isInteger(x.pptSlide) || x.pptSlide < 1)) return false;
+        if (x.pptInterval !== undefined && (typeof x.pptInterval !== 'number' || !isFinite(x.pptInterval) || x.pptInterval < 1 || x.pptInterval > 3600)) return false;
         if (x.mediaTime !== undefined && (typeof x.mediaTime !== 'number' || !isFinite(x.mediaTime) || x.mediaTime < 0)) return false;
         if (x.titleText !== undefined && typeof x.titleText !== 'string') return false;
         if (x.subtitleText !== undefined && typeof x.subtitleText !== 'string') return false;
@@ -271,7 +1291,7 @@ window.__ModuleLoader__.load({
         if (x.subLineHeight !== undefined && (typeof x.subLineHeight !== 'number' || !isFinite(x.subLineHeight) || x.subLineHeight < 0.8 || x.subLineHeight > 3)) return false;
         if (x.subBold !== undefined && typeof x.subBold !== 'boolean') return false;
         if (x.subAlign !== undefined && ['left', 'center', 'right'].indexOf(x.subAlign) < 0) return false;
-        for (const b of ['muted', 'solo', 'afv', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled']) {
+        for (const b of ['muted', 'solo', 'afv', 'autoPlay', 'autoReplay', 'mediaPlaying', 'mediaLoop', 'overlayEnabled', 'pptAuto']) {
           if (x[b] !== undefined && typeof x[b] !== 'boolean') return false;
         }
         if (x.overlayZ !== undefined && (typeof x.overlayZ !== 'number' || !isFinite(x.overlayZ) || x.overlayZ < 0 || x.overlayZ > 999)) return false;
@@ -686,7 +1706,7 @@ window.__ModuleLoader__.load({
       const url = source.mediaUrl ? OUTPUT_ORIGIN + source.mediaUrl : '';
       const hasMedia = (kind === 'image' || kind === 'video') && !!url;
       const cls = 'vd-thumb' + (hasMedia ? ' hasmedia' : '') + (source.kind === 'TITLE' ? ' istitle' : '');
-      const mediaTag = kind === 'image' ? t('mediaImage') : kind === 'video' ? t('mediaVideo') : '';
+      const mediaTag = source.kind === 'PPT' ? t('mediaPpt') : kind === 'image' ? t('mediaImage') : kind === 'video' ? t('mediaVideo') : '';
       return h('div', { className: cls, style: { '--vd-src': source.color } },
         source.kind !== 'TITLE'
           ? h('div', { className: 'vd-thumb-fallback', style: Object.assign({ background: 'linear-gradient(145deg,color-mix(in srgb,' + (source.color || '#3f6fd8') + ' 58%,#101114),#101114 78%)' }, tfStyle) })
@@ -863,6 +1883,7 @@ window.__ModuleLoader__.load({
       const [mediaStatus, setMediaStatus] = useState('');
       const [mediaStatusIsError, setMediaStatusIsError] = useState(false);
       const dropBusyRef = useRef(0); // 并发拖入：正在注册的文件数，归零才解除 busy
+      const pptLastAdvanceRef = useRef({}); // 每个 PPT 源上次翻页时刻，防自动翻页连跳
       const [configMsg, setConfigMsg] = useState('');
       // Host 磁盘校正完成前不自动写 Host，避免首屏默认配置覆盖磁盘上已保存的配置。
       const hostInitRef = useRef(false);
@@ -1898,6 +2919,7 @@ window.__ModuleLoader__.load({
         }
         const removed = cur.find((s) => s.id === id);
         if (removed && removed.mediaUrl) fetch(OUTPUT_ORIGIN + removed.mediaUrl, { method: 'DELETE' }).catch(() => {});
+        if (removed) deletePptSlides(removed);
         delete durationMapRef.current[id];
         const next = cur.filter((s) => s.id !== id);
         // 字幕源占用节目时，底层画面用 lastNonTitle 指向的源；删掉它必须换底图，否则输出黑屏。
@@ -1981,12 +3003,56 @@ window.__ModuleLoader__.load({
         if (fileInputRef.current) { fileInputRef.current.value = ''; fileInputRef.current.click(); }
       }
 
+      // ---- PPTX：逐页解析成 PNG 上传 Host，走 image 媒体链路 ----
+      async function registerPpt(file, onProgress) {
+        const api = window.__VmixPptx;
+        if (!api || typeof api.parseAndRender !== 'function') { const err = new Error('ppt parser unavailable'); err.code = 'parse'; throw err; }
+        const res = await api.parseAndRender(file, onProgress);
+        const pages = res && Array.isArray(res.pages) ? res.pages : [];
+        if (!pages.length) { const err = new Error('no slides'); err.code = 'parse'; throw err; }
+        const urls = [];
+        try {
+          for (let i = 0; i < pages.length; i++) {
+            const r = await fetch(OUTPUT_ORIGIN + '/media/upload?name=' + encodeURIComponent('ppt-slide-' + (i + 1) + '.png') + '&mime=' + encodeURIComponent('image/png'), {
+              method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: pages[i],
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!j.ok) throw new Error('upload failed');
+            urls.push(j.url);
+          }
+        } catch (e) {
+          // 中途失败：回滚已上传页，避免 MEDIA_DIR 残留孤儿文件
+          urls.forEach((u) => { if (u) fetch(OUTPUT_ORIGIN + u, { method: 'DELETE' }).catch(() => {}); });
+          throw e;
+        }
+        return { kind: 'ppt', info: { url: urls[0], pptSlides: urls, name: file.name } };
+      }
+      function deletePptSlides(src) {
+        if (!src || !Array.isArray(src.pptSlides)) return;
+        src.pptSlides.forEach((u) => { if (u) fetch(OUTPUT_ORIGIN + u, { method: 'DELETE' }).catch(() => {}); });
+      }
+      function gotoPptSlide(id, n) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        if (!s || !Array.isArray(s.pptSlides) || !s.pptSlides.length) return;
+        const slide = Math.max(1, Math.min(s.pptSlides.length, Number(n) || 1));
+        pptLastAdvanceRef.current[id] = Date.now();
+        patchSource(id, { pptSlide: slide, mediaUrl: s.pptSlides[slide - 1], mediaTime: 0 });
+      }
+      function togglePptAuto(id) {
+        const s = sourcesRef.current.find((x) => x.id === id);
+        if (!s || s.kind !== 'PPT') return;
+        pptLastAdvanceRef.current[id] = Date.now();
+        patchSource(id, { pptAuto: !s.pptAuto });
+      }
       // 把一个本地文件注册到 Host 媒体服务，返回 { kind, info }；不支持的格式抛 code='unsupported'。
       // 文件选择与拖入添加共用，保证原路径直连/大文件流式上传的行为一致。
       async function registerMedia(file) {
         const ext = String(file.name || '').toLowerCase().split('.').pop();
         const mimeGuess = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml',
           mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime', mkv: 'video/x-matroska', avi: 'video/x-msvideo' };
+        if (ext === 'pptx' || String(file.type || '').indexOf('presentationml.presentation') >= 0) {
+          return await registerPpt(file, (done, total, stage) => setMediaStatus(t('pptImporting') + ' ' + stage + ' ' + done + '/' + total));
+        }
         let mime = file.type || '';
         let kind = mime.indexOf('image/') === 0 ? 'image' : mime.indexOf('video/') === 0 ? 'video' : '';
         if (!kind && mimeGuess[ext]) { kind = mimeGuess[ext].indexOf('image/') === 0 ? 'image' : 'video'; mime = mimeGuess[ext]; }
@@ -2031,13 +3097,31 @@ window.__ModuleLoader__.load({
         try {
           const { kind, info } = await registerMedia(file);
           const src = sourcesRef.current.find((x) => x.id === id);
-          if (src && src.mediaUrl) fetch(OUTPUT_ORIGIN + src.mediaUrl, { method: 'DELETE' }).catch(() => {});
-          patchSource(id, {
-            mediaKind: kind, mediaUrl: info.url, mediaName: file.name,
-            mediaPlaying: false, mediaTime: 0, mediaLoop: false,
-          });
+          if (src) { if (src.mediaUrl) fetch(OUTPUT_ORIGIN + src.mediaUrl, { method: 'DELETE' }).catch(() => {}); deletePptSlides(src); }
+          if (kind === 'ppt') {
+            const slides = info.pptSlides || [];
+            if (!slides.length) { const err = new Error('no slides'); err.code = 'parse'; throw err; }
+            patchSource(id, {
+              kind: 'PPT', mediaKind: 'image', mediaUrl: info.url, mediaName: file.name,
+              pptSlides: slides, pptSlide: 1, pptAuto: false,
+              pptInterval: (src && typeof src.pptInterval === 'number' && src.pptInterval >= 1) ? src.pptInterval : 5,
+              mediaPlaying: false, mediaTime: 0, mediaLoop: false,
+            });
+            setMediaStatus(t('pptLoaded').replace('{n}', String(slides.length)));
+          } else {
+            patchSource(id, {
+              kind: (src && src.kind === 'PPT') ? 'VIDEO' : (src ? src.kind : 'VIDEO'),
+              mediaKind: kind, mediaUrl: info.url, mediaName: file.name,
+              pptSlides: undefined, pptSlide: undefined, pptAuto: undefined, pptInterval: undefined,
+              mediaPlaying: false, mediaTime: 0, mediaLoop: false,
+            });
+          }
           setMediaStatus('');
-        } catch (err) { setMediaStatus(err && err.code === 'unsupported' ? t('unsupportedFormat') : t('uploadFail')); setMediaStatusIsError(true); }
+        } catch (err) {
+          const msg = err && err.code === 'unsupported' ? t('unsupportedFormat')
+            : err && err.code === 'parse' ? t('pptParseFail') : t('uploadFail');
+          setMediaStatus(msg); setMediaStatusIsError(true);
+        }
         finally { setMediaBusy(false); }
       }
 
@@ -2054,18 +3138,23 @@ window.__ModuleLoader__.load({
           let name = Array.from(String(file.name || '').replace(/\.[^.]+$/, '').trim()).slice(0, 40).join('');
           if (!name) name = t('input') + ' ' + id;
           const src = {
-            id, name, kind: kind === 'image' ? 'IMAGE' : 'VIDEO',
+            id, name, kind: kind === 'ppt' ? 'PPT' : (kind === 'image' ? 'IMAGE' : 'VIDEO'),
             color: colorAt(Math.max(0, id - 5)), volume: 80, muted: false, solo: false, afv: false,
             autoPlay: false, autoReplay: false, overlayEnabled: false, overlayZ: 10,
             transformScale: 1, transformX: 0, transformY: 0, transformOpacity: 100, ovAnim: 'fade',
             transformCropL: 0, transformCropR: 0, transformCropT: 0, transformCropB: 0,
-            mediaKind: kind, mediaUrl: info.url, mediaName: file.name,
+            mediaKind: kind === 'ppt' ? 'image' : kind, mediaUrl: info.url, mediaName: file.name,
+            pptSlides: kind === 'ppt' ? (info.pptSlides || []) : undefined,
+            pptSlide: kind === 'ppt' ? 1 : undefined, pptAuto: kind === 'ppt' ? false : undefined,
+            pptInterval: kind === 'ppt' ? 5 : undefined,
             mediaPlaying: false, mediaTime: 0, mediaLoop: false,
           };
           setSources((list) => list.concat([src]));
-          setMediaStatus(t('dropAdded') + ': ' + name);
+          setMediaStatus(kind === 'ppt' ? t('pptLoaded').replace('{n}', String((info.pptSlides || []).length)) : t('dropAdded') + ': ' + name);
         } catch (err) {
-          setMediaStatus(err && err.code === 'unsupported' ? t('unsupportedFormat') : t('uploadFail'));
+          const msg = err && err.code === 'unsupported' ? t('unsupportedFormat')
+            : err && err.code === 'parse' ? t('pptParseFail') : t('uploadFail');
+          setMediaStatus(msg);
           setMediaStatusIsError(true);
         } finally {
           dropBusyRef.current--;
@@ -2110,9 +3199,10 @@ window.__ModuleLoader__.load({
       function clearMedia(id) {
         const s = sourcesRef.current.find((x) => x.id === id);
         if (s && s.mediaUrl) fetch(OUTPUT_ORIGIN + s.mediaUrl, { method: 'DELETE' }).catch(() => {});
+        if (s) deletePptSlides(s);
         delete durationMapRef.current[id];
         setPgmDuration(0); setPvDuration(0);
-        patchSource(id, { mediaKind: '', mediaUrl: '', mediaName: '', mediaPlaying: false, mediaTime: 0, mediaLoop: false });
+        patchSource(id, { mediaKind: '', mediaUrl: '', mediaName: '', kind: (s && s.kind === 'PPT') ? 'IMAGE' : (s ? s.kind : 'IMAGE'), pptSlides: undefined, pptSlide: undefined, pptAuto: undefined, pptInterval: undefined, mediaPlaying: false, mediaTime: 0, mediaLoop: false });
       }
 
       function stopMedia(id) {
@@ -2154,6 +3244,22 @@ window.__ModuleLoader__.load({
               return s;
             });
             return changed ? next : list;
+          });
+        }, 250);
+        return () => clearInterval(id);
+      }, []);
+
+      // PPT 自动翻页：每 250ms 检查所有开启自动翻页的 PPT 源。
+      useEffect(() => {
+        const id = setInterval(() => {
+          const now = Date.now();
+          sourcesRef.current.forEach((s) => {
+            if (!s || s.kind !== 'PPT' || !s.pptAuto || !Array.isArray(s.pptSlides) || s.pptSlides.length < 2) return;
+            const ms = Math.max(1, Number(s.pptInterval) || 5) * 1000;
+            if (now - (pptLastAdvanceRef.current[s.id] || 0) < ms) return;
+            const next = (s.pptSlide || 1) + 1;
+            if (next > s.pptSlides.length) patchSource(s.id, { pptAuto: false });
+            else gotoPptSlide(s.id, next);
           });
         }, 250);
         return () => clearInterval(id);
@@ -2336,7 +3442,7 @@ window.__ModuleLoader__.load({
 
       function reset() {
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
-        sourcesRef.current.forEach((s) => { if (s.mediaUrl) fetch(OUTPUT_ORIGIN + s.mediaUrl, { method: 'DELETE' }).catch(() => {}); });
+        sourcesRef.current.forEach((s) => { if (s.mediaUrl) fetch(OUTPUT_ORIGIN + s.mediaUrl, { method: 'DELETE' }).catch(() => {}); deletePptSlides(s); });
         nextSourceId = 5;
         lastNonTitleProgramRef.current = 1;
         durationMapRef.current = {};
@@ -2521,9 +3627,25 @@ window.__ModuleLoader__.load({
               onClick: () => pickMedia(source.id),
             }, mediaBusy && targetSourceRef.current === source.id ? '⏳' : '📁'),
             h('span', { className: 'vd-vol-num', style: { minWidth: 0, flex: 1, textAlign: 'left' } },
-              source.mediaKind === 'image' ? t('mediaImage')
-                : source.mediaKind === 'video' ? t('mediaVideo')
-                  : t('mediaNone')),
+              source.kind === 'PPT' ? t('pptMode')
+                : source.mediaKind === 'image' ? t('mediaImage')
+                  : source.mediaKind === 'video' ? t('mediaVideo')
+                    : t('mediaNone')),
+            source.kind === 'PPT' && Array.isArray(source.pptSlides) && source.pptSlides.length > 1 ? h('button', {
+              type: 'button', className: 'vd-mini', title: t('pptPrev'), 'aria-label': t('pptPrev') + ' ' + source.name,
+              onClick: () => gotoPptSlide(source.id, (source.pptSlide || 1) - 1),
+            }, '◀') : null,
+            source.kind === 'PPT' ? h('span', { className: 'vd-vol-num', style: { minWidth: 0 } },
+              t('pptPage').replace('{n}', String(source.pptSlide || 1)).replace('{total}', String((source.pptSlides || []).length))) : null,
+            source.kind === 'PPT' && Array.isArray(source.pptSlides) && source.pptSlides.length > 1 ? h('button', {
+              type: 'button', className: 'vd-mini', title: t('pptNext'), 'aria-label': t('pptNext') + ' ' + source.name,
+              onClick: () => gotoPptSlide(source.id, (source.pptSlide || 1) + 1),
+            }, '▶') : null,
+            source.kind === 'PPT' ? h('button', {
+              type: 'button', className: 'vd-mini' + (source.pptAuto ? ' is-on' : ''),
+              title: t('pptAuto'), 'aria-label': t('pptAuto') + ' ' + source.name,
+              onClick: () => togglePptAuto(source.id),
+            }, '⏵') : null,
             source.mediaKind === 'video' ? h('button', {
               type: 'button', className: 'vd-mini' + (source.mediaPlaying ? ' is-on' : ''),
               title: source.mediaPlaying ? t('pause') : t('play'), 'aria-label': (source.mediaPlaying ? t('pause') : t('play')) + ' ' + source.name,
@@ -2952,7 +4074,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'vd-output-hint' }, t('playlistHint')),
         ),
         h('input', {
-          ref: fileInputRef, type: 'file', accept: 'image/*,video/*',
+          ref: fileInputRef, type: 'file', accept: 'image/*,video/*,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation',
           style: { display: 'none' }, 'aria-label': t('selectMedia'),
           onChange: onMediaChosen,
         }),
