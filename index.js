@@ -293,7 +293,12 @@ function renderOverlays(list){
     if(!on)return;
     if(o.kind==='title'){
       node.t.textContent=o.title||'';node.s.textContent=o.subtitle||'';
-      // 字幕文字样式：字号/颜色/字体/描边/行距/粗体作用于标题与副标题。
+      // 字幕文字样式：标题与副标题可各自独立设置，副标题留空时继承标题对应值。
+      function pick(sub,title,fallback){
+        if(sub!==undefined&&sub!==null&&sub!=='')return sub;
+        if(title!==undefined&&title!==null&&title!=='')return title;
+        return fallback;
+      }
       var ff=(typeof o.titleFontFamily==='string'&&o.titleFontFamily.trim())?o.titleFontFamily.trim():'';
       var fs=(typeof o.titleFontSize==='number'&&o.titleFontSize>=8)?o.titleFontSize:null;
       var tc=(typeof o.titleColor==='string'&&o.titleColor)?o.titleColor:'';
@@ -301,19 +306,31 @@ function renderOverlays(list){
       var sc=(typeof o.titleStrokeColor==='string'&&o.titleStrokeColor)?o.titleStrokeColor:'';
       var lh=(typeof o.titleLineHeight==='number'&&o.titleLineHeight>=0.8)?o.titleLineHeight:null;
       var bold=(o.titleBold===true);
+      var ta=(['left','center','right'].indexOf(o.titleAlign)>=0)?o.titleAlign:'center';
+      var sff=pick(o.subFontFamily,ff,'');
+      var sfs=(typeof o.subFontSize==='number'&&o.subFontSize>=8)?o.subFontSize:fs;
+      var stc=pick(o.subColor,tc,'');
+      var ssw=(typeof o.subStroke==='number'&&o.subStroke>=0)?o.subStroke:sw;
+      var ssc=pick(o.subStrokeColor,sc,'');
+      var slh=(typeof o.subLineHeight==='number'&&o.subLineHeight>=0.8)?o.subLineHeight:lh;
+      var sbold=(typeof o.subBold==='boolean')?o.subBold:bold;
+      var salign=(['left','center','right'].indexOf(o.subAlign)>=0)?o.subAlign:ta;
       // 每次渲染先清掉上次写入的内联样式，这样清空文本框 / 取消勾选时
       // 才能回退到 CSS 类默认值（node.t/.node.s 的 .ot/.os、node.tf 的 .ovtf）。
-      var titleProps=['fontFamily','fontSize','color','webkitTextStroke','lineHeight','fontWeight'];
-      [node.t,node.s].forEach(function(n){
+      var textProps=['fontFamily','fontSize','color','webkitTextStroke','lineHeight','fontWeight','textAlign'];
+      function applyStyle(n,f,s,c,w,k,l,b,align){
         if(!n)return;
-        titleProps.forEach(function(p){try{n.style.removeProperty(p);}catch(e){}});
-        if(ff)n.style.fontFamily=ff;
-        if(fs!==null)n.style.fontSize=fs+'px';
-        if(tc)n.style.color=tc;
-        if(sw!==null&&sc)n.style.webkitTextStroke=sw+'px '+sc;
-        if(lh!==null)n.style.lineHeight=String(lh);
-        if(bold)n.style.fontWeight='800';
-      });
+        textProps.forEach(function(p){try{n.style.removeProperty(p);}catch(e){}});
+        if(f)n.style.fontFamily=f;
+        if(s!==null)n.style.fontSize=s+'px';
+        if(c)n.style.color=c;
+        if(w!==null&&k)n.style.webkitTextStroke=w+'px '+k;
+        if(l!==null)n.style.lineHeight=String(l);
+        if(b)n.style.fontWeight='800';
+        n.style.textAlign=align;
+      }
+      applyStyle(node.t,ff,fs,tc,sw,sc,lh,bold,ta);
+      applyStyle(node.s,sff,sfs,stc,ssw,ssc,slh,sbold,salign);
       // 背景色/不透明度：标题框 .ovtf。
       if(node.tf){
         try{node.tf.style.removeProperty('background-color');}catch(e){}
@@ -321,7 +338,6 @@ function renderOverlays(list){
           var op=(typeof o.titleBgOpacity==='number')?Math.max(0,Math.min(100,o.titleBgOpacity))/100:0.66;
           try{node.tf.style.backgroundColor=hexToRgba(o.titleBg,op);}catch(e){}
         }
-        var ta=(['left','center','right'].indexOf(o.titleAlign)>=0)?o.titleAlign:'center';
         node.tf.style.textAlign=ta;
       }
     } else if(node.m){
@@ -1271,6 +1287,24 @@ export function apply(ctx) {
         ch: ch.id, on: !!ch.on && !!s, ver: ch.ver || 0, anim: ch.anim || 'fade', kind,
         title: s && s.kind === 'TITLE' ? (s.titleText || '') : '',
         subtitle: s && s.kind === 'TITLE' ? (s.subtitleText || '') : '',
+        titleFontFamily: s && s.kind === 'TITLE' ? (s.titleFontFamily || '') : '',
+        titleFontSize: s && s.kind === 'TITLE' ? s.titleFontSize : undefined,
+        titleColor: s && s.kind === 'TITLE' ? (s.titleColor || '') : '',
+        titleStroke: s && s.kind === 'TITLE' ? s.titleStroke : undefined,
+        titleStrokeColor: s && s.kind === 'TITLE' ? (s.titleStrokeColor || '') : '',
+        titleBg: s && s.kind === 'TITLE' ? (s.titleBg || '') : '',
+        titleBgOpacity: s && s.kind === 'TITLE' ? s.titleBgOpacity : undefined,
+        titleBold: s && s.kind === 'TITLE' ? !!s.titleBold : undefined,
+        titleAlign: s && s.kind === 'TITLE' ? (s.titleAlign || '') : '',
+        titleLineHeight: s && s.kind === 'TITLE' ? s.titleLineHeight : undefined,
+        subFontFamily: s && s.kind === 'TITLE' ? (s.subFontFamily || '') : '',
+        subFontSize: s && s.kind === 'TITLE' ? s.subFontSize : undefined,
+        subColor: s && s.kind === 'TITLE' ? (s.subColor || '') : '',
+        subStroke: s && s.kind === 'TITLE' ? s.subStroke : undefined,
+        subStrokeColor: s && s.kind === 'TITLE' ? (s.subStrokeColor || '') : '',
+        subBold: s && s.kind === 'TITLE' && typeof s.subBold === 'boolean' ? s.subBold : undefined,
+        subAlign: s && s.kind === 'TITLE' ? (s.subAlign || '') : '',
+        subLineHeight: s && s.kind === 'TITLE' ? s.subLineHeight : undefined,
         url: s ? (s.mediaUrl || '') : '',
         mediaTime: s ? (s.mediaTime || 0) : 0,
         mediaPlaying: s ? !!s.mediaPlaying : false,
