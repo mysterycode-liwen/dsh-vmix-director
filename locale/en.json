@@ -28,7 +28,7 @@
   "outputInfo": "Opened a dedicated output window on the extended screen. Click fullscreen in its lower-right corner to use it as a program monitor.",
   "outputInfoPrimary": "No extended display detected; the output window was placed on the primary screen. Click fullscreen in its lower-right corner to use it as a program monitor.",
   "hostUnreachable": "Cannot reach the local output service. Please retry shortly.",
-  "outputOpenError": "Could not open the output window. Check that Edge is available (extended-display output relies on Edge app mode).",
+  "outputOpenError": "Could not open the output window. Check that a Chromium-based browser is available.",
   "durationDown": "Decrease transition duration",
   "durationUp": "Increase transition duration",
   "closedText": "Output closed",
@@ -164,5 +164,7 @@
   "vu": "Level",
   "db": "dB",
   "muteAll": "Mute all",
-  "clearSolo": "Clear solo"
+  "clearSolo": "Clear solo",
+  "outputOpenErrorDetail": "Failed to open: {err}. If no browser was detected, set DSH_VMIX_BROWSER on the Host to your browser executable and retry.",
+  "waylandWarn": "Wayland session detected: Chromium-based browsers cannot position the output window on a second display under Wayland. Please log in with an X11 session (or disable Wayland) and retry."
 }
