@@ -44,6 +44,7 @@ window.__ModuleLoader__.load({
       masterVolume: '主音量', masterMute: '主静音', afv: '音频跟随视频', vu: '电平', db: '分贝', muteAll: '全部静音', clearSolo: '清除 Solo',
       // 字幕源文字
       overlayTitle: '标题文字', overlaySubtitle: '副标题文字',
+      livePreview: '实时预览', playback: '播放设置',
       titleStyle: '标题样式', titleFontFamily: '字体', titleFontSize: '字号', titleColor: '标题颜色', titleStroke: '描边宽度', titleStrokeColor: '描边颜色', titleBg: '背景颜色', titleBgOpacity: '背景不透明度', titleBold: '粗体', titleAlign: '对齐', titleLineHeight: '行距', titlePreview: '预览文字', titleStyleHint: '背景为整框共享；颜色为 CSS 值（如 #fff、rgba(0,0,0,.6)）。', subStyle: '副标题样式', subStyleHint: '留空则继承标题的对应样式；背景色与标题共享。', subFontFamily: '字体', subFontSize: '字号', subColor: '副标题颜色', subStroke: '描边宽度', subStrokeColor: '描边颜色', subBold: '粗体', subAlign: '对齐', subLineHeight: '行距',
       // 新增：快捷键
       shortcuts: '快捷键', shortcutHint: '空格=切换 · 回车=过渡 · 1-9=选预览',
@@ -120,6 +121,7 @@ window.__ModuleLoader__.load({
       mixer: 'Audio mixer', volume: 'Volume', mute: 'Mute', solo: 'Solo',
       masterVolume: 'Master volume', masterMute: 'Master mute', afv: 'Audio follow video', vu: 'Level', db: 'dB', muteAll: 'Mute all', clearSolo: 'Clear solo',
       overlayTitle: 'Title text', overlaySubtitle: 'Subtitle text',
+      livePreview: 'Live preview', playback: 'Playback',
       titleStyle: 'Title style', titleFontFamily: 'Font family', titleFontSize: 'Font size', titleColor: 'Title color', titleStroke: 'Stroke width', titleStrokeColor: 'Stroke color', titleBg: 'Background color', titleBgOpacity: 'Background opacity', titleBold: 'Bold', titleAlign: 'Alignment', titleLineHeight: 'Line height', titlePreview: 'Preview text', titleStyleHint: 'Background is shared by the whole box. Colors are CSS values (e.g. #fff, rgba(0,0,0,.6)).', subStyle: 'Subtitle style', subStyleHint: 'Leave blank to inherit the matching title style; background is shared.', subFontFamily: 'Font family', subFontSize: 'Font size', subColor: 'Subtitle color', subStroke: 'Stroke width', subStrokeColor: 'Stroke color', subBold: 'Bold', subAlign: 'Alignment', subLineHeight: 'Line height',
       shortcuts: 'Shortcuts', shortcutHint: 'Space=CUT · Enter=AUTO · 1-9=preview',
       // Media (image/video)
@@ -490,6 +492,16 @@ window.__ModuleLoader__.load({
 .vd-title-fields input{width:100%;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
 .vd-text-input{flex:1;min-width:0;min-height:26px;padding:3px 7px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);color:var(--vd-fg);font:inherit;font-size:11px}
 .vd-color-input{width:34px;height:26px;padding:1px;border:1px solid var(--vd-line);border-radius:6px;background:var(--vd-bg);cursor:pointer}
+.vd-modal-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--vd-line);padding-bottom:4px}
+.vd-modal-tab{flex:1;min-width:62px;padding:5px 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--vd-fg3);font:inherit;font-size:11px;cursor:pointer}
+.vd-modal-tab:hover{color:var(--vd-fg);background:var(--vd-bg2)}
+.vd-modal-tab.is-on{border-color:var(--vd-brand);color:var(--vd-brand);background:color-mix(in srgb,var(--vd-brand) 14%,transparent);font-weight:700}
+.vd-modal-pane{display:flex;flex-direction:column;gap:9px}
+.vd-live-preview{position:relative;min-height:88px;border:1px solid var(--vd-line);border-radius:8px;background:#0a0b0e;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.vd-lp-label{position:absolute;left:6px;top:4px;z-index:2;font-size:9px;font-weight:700;letter-spacing:.5px;color:var(--vd-fg3)}
+.vd-lp-caption{width:100%;padding:16px 12px;text-align:inherit;word-break:break-word}
+.vd-lp-t{font-size:28px;font-weight:750;letter-spacing:1px;text-shadow:0 2px 6px rgba(0,0,0,.75)}
+.vd-lp-s{font-size:16px;margin-top:4px;opacity:.82;text-shadow:0 2px 5px rgba(0,0,0,.75)}
 /* ===== 列表播放 Playlist ===== */
 .vd-playlist{display:flex;flex-direction:column;gap:6px}
 .vd-pl-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
@@ -598,6 +610,56 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: 'vd-tf-reset', title: t('resetOne') + ' ' + label,
           'aria-label': t('resetOne') + ' ' + label,
           onClick: () => patch(src.id, { [key]: def }) }, '↺'));
+    }
+
+    // 面板内实时预览：模拟输出页 applyStyle 的字幕样式计算，只画在弹窗里，绝不推送到输出页。
+    function hexToRgbaLocal(hex, op) {
+      const m = /^#([0-9a-fA-F]{6})$/.exec(String(hex || '').trim());
+      if (m) {
+        const h = m[1];
+        return 'rgba(' + parseInt(h.slice(0, 2), 16) + ',' + parseInt(h.slice(2, 4), 16) + ',' + parseInt(h.slice(4, 6), 16) + ',' + op + ')';
+      }
+      return hex; // 非 hex 的 CSS 颜色直接透传（预览不计算其透明度）
+    }
+    function previewTextStyle(src, isSub) {
+      const pick = (a, b, f) => (a !== undefined && a !== null && a !== '') ? a : ((b !== undefined && b !== null && b !== '') ? b : f);
+      const ff = (typeof src.titleFontFamily === 'string' && src.titleFontFamily.trim()) ? src.titleFontFamily.trim() : '';
+      const fs = (typeof src.titleFontSize === 'number' && src.titleFontSize >= 8) ? src.titleFontSize : null;
+      const tc = (typeof src.titleColor === 'string' && src.titleColor) ? src.titleColor : '';
+      const sw = (typeof src.titleStroke === 'number' && src.titleStroke >= 0) ? src.titleStroke : null;
+      const sc = (typeof src.titleStrokeColor === 'string' && src.titleStrokeColor) ? src.titleStrokeColor : '';
+      const lh = (typeof src.titleLineHeight === 'number' && src.titleLineHeight >= 0.8) ? src.titleLineHeight : null;
+      const bold = src.titleBold === true;
+      const ta = (['left', 'center', 'right'].indexOf(src.titleAlign) >= 0) ? src.titleAlign : 'center';
+      let f, z, c, w, k, l, b, a;
+      if (isSub) {
+        f = pick(src.subFontFamily, ff, '');
+        z = (typeof src.subFontSize === 'number' && src.subFontSize >= 8) ? src.subFontSize : fs;
+        c = pick(src.subColor, tc, '');
+        w = (typeof src.subStroke === 'number' && src.subStroke >= 0) ? src.subStroke : sw;
+        k = pick(src.subStrokeColor, sc, '');
+        l = (typeof src.subLineHeight === 'number' && src.subLineHeight >= 0.8) ? src.subLineHeight : lh;
+        b = (typeof src.subBold === 'boolean') ? src.subBold : bold;
+        a = (['left', 'center', 'right'].indexOf(src.subAlign) >= 0) ? src.subAlign : ta;
+      } else { f = ff; z = fs; c = tc; w = sw; k = sc; l = lh; b = bold; a = ta; }
+      const st = { textAlign: a };
+      if (f) st.fontFamily = f;
+      if (z !== null) st.fontSize = z + 'px';
+      if (c) st.color = c;
+      if (w !== null && k) st.WebkitTextStroke = w + 'px ' + k;
+      if (l !== null) st.lineHeight = String(l);
+      if (b) st.fontWeight = '800';
+      return st;
+    }
+    function previewBoxStyle(src) {
+      const st = {};
+      const ta = (['left', 'center', 'right'].indexOf(src.titleAlign) >= 0) ? src.titleAlign : 'center';
+      st.textAlign = ta;
+      if (typeof src.titleBg === 'string' && src.titleBg) {
+        const op = (typeof src.titleBgOpacity === 'number') ? Math.max(0, Math.min(100, src.titleBgOpacity)) / 100 : 0.66;
+        st.backgroundColor = hexToRgbaLocal(src.titleBg, op);
+      }
+      return st;
     }
     function Thumb({ source, badge, playing, mediaTime, loop, onDuration, onEnded, muted, volume, onVideo }) {
       if (!source) return h('div', { className: 'vd-thumb' });
@@ -750,6 +812,7 @@ window.__ModuleLoader__.load({
       const [pgmDuration, setPgmDuration] = useState(0);
       const [pvDuration, setPvDuration] = useState(0);
       const [settingsId, setSettingsId] = useState(null);
+      const [settingsTab, setSettingsTab] = useState('title'); // 设置弹窗当前标签页: title/sub/play/transform/crop
       const [helpOpen, setHelpOpen] = useState(false);
       const [ovChannels, setOvChannels] = useState(() => normalizeOvChannels(initCfg && initCfg.ovChannels));
       const [dragOver, setDragOver] = useState(false);
@@ -2389,7 +2452,7 @@ window.__ModuleLoader__.load({
               }, '▤'),
               h('button', {
                 type: 'button', className: 'vd-mini' + (settingsId === source.id ? ' is-on' : ''), title: t('settings'), 'aria-label': t('settings') + ' ' + source.name,
-                onClick: (e) => { e.stopPropagation(); setSettingsId(settingsId === source.id ? null : source.id); },
+                onClick: (e) => { e.stopPropagation(); if (settingsId !== source.id) setSettingsTab(source.kind === 'TITLE' ? 'title' : 'play'); setSettingsId(settingsId === source.id ? null : source.id); },
               }, '⚙'),
               h('button', {
                 type: 'button', className: 'vd-mini', title: t('remove'), 'aria-label': t('remove'),
@@ -2890,95 +2953,127 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'vd-modal-body' },
               h('div', { className: 'vd-modal-target' }, t('settingsFor') + ': ' + (settingsSource.name || ('#' + settingsSource.id))),
-              h('div', { className: 'vd-modal-divider' }),
-              h('label', { className: 'vd-set-row' },
-                h('span', null, t('ovAnim')),
-                h('select', {
-                  className: 'vd-select', value: settingsSource.ovAnim || 'fade',
-                  'aria-label': t('ovAnim'),
-                  onChange: (e) => setSourceAnim(settingsSource.id, e.target.value),
-                }, OV_ANIMS.map((a) => h('option', { key: a, value: a }, t('ov' + a.charAt(0).toUpperCase() + a.slice(1)))))
+              // 顶部固定实时预览：只画在导播面板里，不向扩展输出页注入任何预览/调试内容。
+              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-live-preview', style: previewBoxStyle(settingsSource) },
+                h('span', { className: 'vd-lp-label' }, t('livePreview')),
+                h('div', { className: 'vd-lp-caption' },
+                  h('div', { className: 'vd-lp-t', style: previewTextStyle(settingsSource, false) }, settingsSource.titleText || t('overlayTitle')),
+                  h('div', { className: 'vd-lp-s', style: previewTextStyle(settingsSource, true) }, settingsSource.subtitleText || t('overlaySubtitle')),
+                ),
+              ) : null,
+              h('div', { className: 'vd-modal-tabs', key: 'vd-settings-tabs' },
+                (settingsSource.kind === 'TITLE'
+                  ? [['title', t('titleStyle')], ['sub', t('subStyle')], ['transform', t('transform')], ['crop', t('crop')]]
+                  : [['play', t('playback')], ['transform', t('transform')], ['crop', t('crop')]]
+                ).map(([tabId, tabLabel]) => h('button', {
+                  key: tabId, type: 'button',
+                  className: 'vd-modal-tab' + (settingsTab === tabId ? ' is-on' : ''),
+                  'aria-pressed': settingsTab === tabId,
+                  onClick: () => setSettingsTab(tabId),
+                }, tabLabel)),
               ),
-              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
-              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-set-title' }, t('titleStyle')) : null,
-              settingsSource.kind === 'TITLE' ? h('small', null, t('titleStyleHint')) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('titleFontFamily')),
-                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.titleFontFamily || '', placeholder: 'inherit',
-                  'aria-label': t('titleFontFamily'), onChange: (e) => patchSource(settingsSource.id, { titleFontFamily: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleFontSize', t('titleFontSize'), 8, 200, 1, 34, 0) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('titleColor')),
-                h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.titleColor || '') ? settingsSource.titleColor : '#ffffff',
-                  'aria-label': t('titleColor'), onChange: (e) => patchSource(settingsSource.id, { titleColor: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleStroke', t('titleStroke'), 0, 20, 0.5, 2, 1) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('titleStrokeColor')),
-                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.titleStrokeColor || '', placeholder: 'rgba(0,0,0,.75)',
-                  'aria-label': t('titleStrokeColor'), onChange: (e) => patchSource(settingsSource.id, { titleStrokeColor: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('titleBg')),
-                h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.titleBg || '') ? settingsSource.titleBg : '#000000',
-                  'aria-label': t('titleBg'), onChange: (e) => patchSource(settingsSource.id, { titleBg: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleBgOpacity', t('titleBgOpacity'), 0, 100, 1, 66, 0) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('input', { type: 'checkbox', checked: !!settingsSource.titleBold, onChange: (e) => patchSource(settingsSource.id, { titleBold: e.target.checked }) }),
-                h('span', null, t('titleBold'))) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('titleAlign')),
-                h('select', { className: 'vd-select', value: settingsSource.titleAlign || 'center', 'aria-label': t('titleAlign'),
-                  onChange: (e) => patchSource(settingsSource.id, { titleAlign: e.target.value }) },
-                  h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('titleAlign')), h('option', { value: 'right' }, t('cropR')))) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'titleLineHeight', t('titleLineHeight'), 0.8, 3, 0.05, 1.25, 2) : null,
-              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
-              settingsSource.kind === 'TITLE' ? h('div', { className: 'vd-set-title' }, t('subStyle')) : null,
-              settingsSource.kind === 'TITLE' ? h('small', null, t('subStyleHint')) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('subFontFamily')),
-                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.subFontFamily || '', placeholder: 'inherit',
-                  'aria-label': t('subFontFamily'), onChange: (e) => patchSource(settingsSource.id, { subFontFamily: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'subFontSize', t('subFontSize'), 8, 200, 1,
-                (typeof settingsSource.titleFontSize === 'number' ? settingsSource.titleFontSize : 34), 0) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('subColor')),
-                h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.subColor || '') ? settingsSource.subColor : '#ffffff',
-                  'aria-label': t('subColor'), onChange: (e) => patchSource(settingsSource.id, { subColor: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'subStroke', t('subStroke'), 0, 20, 0.5, 2, 1) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('subStrokeColor')),
-                h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.subStrokeColor || '', placeholder: 'rgba(0,0,0,.75)',
-                  'aria-label': t('subStrokeColor'), onChange: (e) => patchSource(settingsSource.id, { subStrokeColor: e.target.value }) })) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('input', { type: 'checkbox', checked: settingsSource.subBold === undefined ? !!settingsSource.titleBold : !!settingsSource.subBold,
-                  onChange: (e) => patchSource(settingsSource.id, { subBold: e.target.checked }) }),
-                h('span', null, t('subBold'))) : null,
-              settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('span', null, t('subAlign')),
-                h('select', { className: 'vd-select', value: settingsSource.subAlign || settingsSource.titleAlign || 'center', 'aria-label': t('subAlign'),
-                  onChange: (e) => patchSource(settingsSource.id, { subAlign: e.target.value }) },
-                  h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('subAlign')), h('option', { value: 'right' }, t('cropR')))) : null,
-              settingsSource.kind === 'TITLE' ? tfRow(t, settingsSource, patchSource, 'subLineHeight', t('subLineHeight'), 0.8, 3, 0.05,
-                (typeof settingsSource.titleLineHeight === 'number' ? settingsSource.titleLineHeight : 1.25), 2) : null,
-              settingsSource.kind !== 'TITLE' ? h('div', { className: 'vd-modal-divider' }) : null,
-              settingsSource.kind !== 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('input', { type: 'checkbox', checked: !!settingsSource.autoPlay, onChange: (e) => patchSource(settingsSource.id, { autoPlay: e.target.checked }) }),
-                h('span', null, t('autoPlay'))) : null,
-              settingsSource.kind !== 'TITLE' ? h('label', { className: 'vd-set-row' },
-                h('input', { type: 'checkbox', checked: !!settingsSource.autoReplay, onChange: (e) => patchSource(settingsSource.id, { autoReplay: e.target.checked }) }),
-                h('span', null, t('autoReplay'))) : null,
-              h('div', { className: 'vd-modal-divider' }),
-              h('div', { className: 'vd-set-title' }, t('transform')),
-              h('small', null, t('transformHint')),
-              tfRow(t, settingsSource, patchSource, 'transformScale', t('scale'), 0.2, 3, 0.05, 1, 2),
-              tfRow(t, settingsSource, patchSource, 'transformX', t('posX'), -100, 100, 0.001, 0, 3),
-              tfRow(t, settingsSource, patchSource, 'transformY', t('posY'), -100, 100, 0.001, 0, 3),
-              tfRow(t, settingsSource, patchSource, 'transformOpacity', t('opacity'), 0, 100, 1, 100, 0),
-              h('div', { className: 'vd-modal-divider' }),
-              h('div', { className: 'vd-set-title' }, t('crop')),
-              tfRow(t, settingsSource, patchSource, 'transformCropL', t('cropL'), 0, 50, 1, 0, 0),
-              tfRow(t, settingsSource, patchSource, 'transformCropR', t('cropR'), 0, 50, 1, 0, 0),
-              tfRow(t, settingsSource, patchSource, 'transformCropT', t('cropT'), 0, 50, 1, 0, 0),
-              tfRow(t, settingsSource, patchSource, 'transformCropB', t('cropB'), 0, 50, 1, 0, 0),
+              h('div', { className: 'vd-modal-pane', key: 'vd-settings-pane' },
+                // ---- 播放（非字幕源）----
+                settingsSource.kind !== 'TITLE' && settingsTab === 'play' ? h('div', { className: 'vd-modal-pane' },
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('ovAnim')),
+                    h('select', {
+                      className: 'vd-select', value: settingsSource.ovAnim || 'fade',
+                      'aria-label': t('ovAnim'),
+                      onChange: (e) => setSourceAnim(settingsSource.id, e.target.value),
+                    }, OV_ANIMS.map((a) => h('option', { key: a, value: a }, t('ov' + a.charAt(0).toUpperCase() + a.slice(1)))))
+                  ),
+                  h('label', { className: 'vd-set-row' },
+                    h('input', { type: 'checkbox', checked: !!settingsSource.autoPlay, onChange: (e) => patchSource(settingsSource.id, { autoPlay: e.target.checked }) }),
+                    h('span', null, t('autoPlay'))),
+                  h('label', { className: 'vd-set-row' },
+                    h('input', { type: 'checkbox', checked: !!settingsSource.autoReplay, onChange: (e) => patchSource(settingsSource.id, { autoReplay: e.target.checked }) }),
+                    h('span', null, t('autoReplay'))),
+                ) : null,
+                // ---- 标题样式（字幕源）----
+                settingsSource.kind === 'TITLE' && settingsTab === 'title' ? h('div', { className: 'vd-modal-pane' },
+                  h('small', null, t('titleStyleHint')),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('titleFontFamily')),
+                    h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.titleFontFamily || '', placeholder: 'inherit',
+                      'aria-label': t('titleFontFamily'), onChange: (e) => patchSource(settingsSource.id, { titleFontFamily: e.target.value }) })),
+                  tfRow(t, settingsSource, patchSource, 'titleFontSize', t('titleFontSize'), 8, 200, 1, 34, 0),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('titleColor')),
+                    h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.titleColor || '') ? settingsSource.titleColor : '#ffffff',
+                      'aria-label': t('titleColor'), onChange: (e) => patchSource(settingsSource.id, { titleColor: e.target.value }) })),
+                  tfRow(t, settingsSource, patchSource, 'titleStroke', t('titleStroke'), 0, 20, 0.5, 2, 1),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('titleStrokeColor')),
+                    h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.titleStrokeColor || '', placeholder: 'rgba(0,0,0,.75)',
+                      'aria-label': t('titleStrokeColor'), onChange: (e) => patchSource(settingsSource.id, { titleStrokeColor: e.target.value }) })),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('titleBg')),
+                    h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.titleBg || '') ? settingsSource.titleBg : '#000000',
+                      'aria-label': t('titleBg'), onChange: (e) => patchSource(settingsSource.id, { titleBg: e.target.value }) })),
+                  tfRow(t, settingsSource, patchSource, 'titleBgOpacity', t('titleBgOpacity'), 0, 100, 1, 66, 0),
+                  h('label', { className: 'vd-set-row' },
+                    h('input', { type: 'checkbox', checked: !!settingsSource.titleBold, onChange: (e) => patchSource(settingsSource.id, { titleBold: e.target.checked }) }),
+                    h('span', null, t('titleBold'))),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('titleAlign')),
+                    h('select', { className: 'vd-select', value: settingsSource.titleAlign || 'center', 'aria-label': t('titleAlign'),
+                      onChange: (e) => patchSource(settingsSource.id, { titleAlign: e.target.value }) },
+                      h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('titleAlign')), h('option', { value: 'right' }, t('cropR')))),
+                  tfRow(t, settingsSource, patchSource, 'titleLineHeight', t('titleLineHeight'), 0.8, 3, 0.05, 1.25, 2),
+                ) : null,
+                // ---- 副标题样式（字幕源）----
+                settingsSource.kind === 'TITLE' && settingsTab === 'sub' ? h('div', { className: 'vd-modal-pane' },
+                  h('small', null, t('subStyleHint')),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('subFontFamily')),
+                    h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.subFontFamily || '', placeholder: 'inherit',
+                      'aria-label': t('subFontFamily'), onChange: (e) => patchSource(settingsSource.id, { subFontFamily: e.target.value }) })),
+                  tfRow(t, settingsSource, patchSource, 'subFontSize', t('subFontSize'), 8, 200, 1,
+                    (typeof settingsSource.titleFontSize === 'number' ? settingsSource.titleFontSize : 34), 0),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('subColor')),
+                    h('input', { type: 'color', className: 'vd-color-input', value: /^#[0-9a-fA-F]{6}$/.test(settingsSource.subColor || '') ? settingsSource.subColor : '#ffffff',
+                      'aria-label': t('subColor'), onChange: (e) => patchSource(settingsSource.id, { subColor: e.target.value }) })),
+                  tfRow(t, settingsSource, patchSource, 'subStroke', t('subStroke'), 0, 20, 0.5, 2, 1),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('subStrokeColor')),
+                    h('input', { type: 'text', className: 'vd-text-input', value: settingsSource.subStrokeColor || '', placeholder: 'rgba(0,0,0,.75)',
+                      'aria-label': t('subStrokeColor'), onChange: (e) => patchSource(settingsSource.id, { subStrokeColor: e.target.value }) })),
+                  h('label', { className: 'vd-set-row' },
+                    h('input', { type: 'checkbox', checked: settingsSource.subBold === undefined ? !!settingsSource.titleBold : !!settingsSource.subBold,
+                      onChange: (e) => patchSource(settingsSource.id, { subBold: e.target.checked }) }),
+                    h('span', null, t('subBold'))),
+                  h('label', { className: 'vd-set-row' },
+                    h('span', null, t('subAlign')),
+                    h('select', { className: 'vd-select', value: settingsSource.subAlign || settingsSource.titleAlign || 'center', 'aria-label': t('subAlign'),
+                      onChange: (e) => patchSource(settingsSource.id, { subAlign: e.target.value }) },
+                      h('option', { value: 'left' }, t('cropL')), h('option', { value: 'center' }, t('subAlign')), h('option', { value: 'right' }, t('cropR')))),
+                  tfRow(t, settingsSource, patchSource, 'subLineHeight', t('subLineHeight'), 0.8, 3, 0.05,
+                    (typeof settingsSource.titleLineHeight === 'number' ? settingsSource.titleLineHeight : 1.25), 2),
+                ) : null,
+                // ---- 变换（所有源）----
+                settingsTab === 'transform' ? h('div', { className: 'vd-modal-pane' },
+                  settingsSource.kind === 'TITLE' ? h('label', { className: 'vd-set-row' },
+                    h('span', null, t('ovAnim')),
+                    h('select', { className: 'vd-select', value: settingsSource.ovAnim || 'fade', 'aria-label': t('ovAnim'),
+                      onChange: (e) => setSourceAnim(settingsSource.id, e.target.value) },
+                      OV_ANIMS.map((a) => h('option', { key: a, value: a }, t('ov' + a.charAt(0).toUpperCase() + a.slice(1)))))
+                  ) : null,
+                  h('small', null, t('transformHint')),
+                  tfRow(t, settingsSource, patchSource, 'transformScale', t('scale'), 0.2, 3, 0.05, 1, 2),
+                  tfRow(t, settingsSource, patchSource, 'transformX', t('posX'), -100, 100, 0.001, 0, 3),
+                  tfRow(t, settingsSource, patchSource, 'transformY', t('posY'), -100, 100, 0.001, 0, 3),
+                  tfRow(t, settingsSource, patchSource, 'transformOpacity', t('opacity'), 0, 100, 1, 100, 0),
+                ) : null,
+                // ---- 裁剪（所有源）----
+                settingsTab === 'crop' ? h('div', { className: 'vd-modal-pane' },
+                  tfRow(t, settingsSource, patchSource, 'transformCropL', t('cropL'), 0, 50, 1, 0, 0),
+                  tfRow(t, settingsSource, patchSource, 'transformCropR', t('cropR'), 0, 50, 1, 0, 0),
+                  tfRow(t, settingsSource, patchSource, 'transformCropT', t('cropT'), 0, 50, 1, 0, 0),
+                  tfRow(t, settingsSource, patchSource, 'transformCropB', t('cropB'), 0, 50, 1, 0, 0),
+                ) : null,
+              ),
               h('small', null, t('settingsHint')),
             ),
           ),
