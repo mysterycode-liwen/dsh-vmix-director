@@ -385,6 +385,47 @@ poll();setInterval(poll,2000);
 </script></body></html>`
 
 /**
+ * 是否 Wayland 会话（Linux 专用，抽取以便显示器探测与窗口启动共用同一判据）。
+ */
+function isWaylandSession() {
+  if (IS_WIN || platform() === 'darwin') return false;
+  return /wayland/i.test(process.env.XDG_SESSION_TYPE || '') || !!process.env.WAYLAND_DISPLAY;
+}
+
+/**
+ * Wayland 下 xrandr 常只暴露一个虚拟屏，用 wlr-randr --json（deepin/UOS 等 wlroots
+ * 合成器）读取真实输出几何。返回 [{x,y,w,h,p}] 或 null。primary 取第一个启用输出或原点为 (0,0) 者。
+ */
+function queryWlrRandR() {
+  try {
+    const raw = execFileSync('wlr-randr', ['--json'], { encoding: 'utf8', timeout: 4000 });
+    const arr = JSON.parse(raw);
+    const list = Array.isArray(arr) ? arr : ((arr && arr.outputs) || []);
+    const out = [];
+    list.forEach((d, i) => {
+      if (!d || d.enabled === false) return;
+      const r = d.rect || d;
+      const x = +(r.x || 0), y = +(r.y || 0);
+      const w = +(r.width || r.w || 0), h = +(r.height || r.h || 0);
+      if (w > 0 && h > 0) out.push({ x, y, w, h, p: false });
+    });
+    // 仅第一个位于原点的输出标 primary：镜像/克隆模式下多个输出都在原点时，
+    // 若全标 primary 会让下游 find(d=>!d.p) 漏掉真实副屏。
+    const origin = out.find((d) => d.x === 0 && d.y === 0);
+    (origin || out[0]).p = true;
+    return out.length ? out : null;
+  } catch (_) { return null; }
+}
+
+/** 短时同步等待：close 后给旧进程释放 user-data-dir 单实例锁的时间（避免 spawn 竞态）。 */
+function sleepSync(ms) {
+  try {
+    if (IS_WIN) execFileSync('powershell', ['-NoProfile', '-Command', 'Start-Sleep -Milliseconds ' + ms], { stdio: 'ignore', timeout: ms + 2000 });
+    else execFileSync('sleep', [(ms / 1000).toFixed(2)], { stdio: 'ignore', timeout: ms + 2000 });
+  } catch (_) { /* 等待失败不影响启动 */ }
+}
+
+/**
  * 查询显示器几何。Windows 用 PowerShell System.Windows.Forms.Screen；
  * macOS 用 system_profiler（无精确原点，按并排扩展假设副屏在主屏右侧）；
  * Linux 用 xrandr --query（解析当前分辨率与原点；Wayland 下不可用则降级）。
@@ -420,13 +461,40 @@ function queryDisplays() {
       for (let i = 1; i < displays.length; i++) { displays[i].x = cx; displays[i].y = 0; cx += displays[i].w; }
       return { displays, secondary: displays[1] || null };
     }
-    // Linux / 其它：xrandr --query
+    // Linux / 其它：优先环境变量覆盖 DSH_VMIX_TARGET_GEO=x,y,w,h（最快可用的兜底，
+    // 强制构造一个 secondary，使窗口定位闭环一定触发）；否则用 xrandr --query。
+    const geoOverride = process.env.DSH_VMIX_TARGET_GEO;
+    if (geoOverride) {
+      const g = String(geoOverride).split(',').map((n) => parseInt(n, 10));
+      if (g.length === 4 && g.every((n) => Number.isFinite(n) && n >= 0)) {
+        const [gx, gy, gw, gh] = g;
+        const primary = { x: 0, y: 0, w: 1920, h: 1080, p: true };
+        const secondary = { x: gx, y: gy, w: gw, h: gh, p: false };
+        return { displays: [primary, secondary], secondary };
+      }
+    }
     const raw = execFileSync('xrandr', ['--query'], { encoding: 'utf8', timeout: 5000 });
     const displays = [];
     for (const line of raw.split(/\r?\n/)) {
       const m = line.match(/^(\S+)\s+connected\s+(primary\s+)?(\d+)x(\d+)\+(\d+)\+(\d+)/);
       if (!m) continue;
       displays.push({ x: +m[5], y: +m[6], w: +m[3], h: +m[4], p: !!m[2] });
+    }
+    // Wayland 下 xrandr 只报虚拟单屏时，用 wlr-randr 补全真实输出几何（deepin/wlroots）。
+    if (displays.length === 1 && isWaylandSession()) {
+      const extra = queryWlrRandR();
+      if (extra && extra.length) {
+        const v = displays[0];
+        // xrandr 有时报的是所有输出的并集（如 3840x1080），而非某块真实屏：
+        // 它覆盖 wlr 全部输出却又不等于其中任何一块。此时丢弃它，否则它会被
+        // 当成唯一的非 primary 屏，窗口反而被定位回主屏原点。
+        const coversAll = extra.every((d) => d.x >= v.x && d.y >= v.y && (d.x + d.w) <= (v.x + v.w) && (d.y + d.h) <= (v.y + v.h));
+        const equalsOne = extra.some((d) => d.x === v.x && d.y === v.y && d.w === v.w && d.h === v.h);
+        if (coversAll && !equalsOne) displays.length = 0;
+        for (const d of extra) {
+          if (!displays.some((e) => e.x === d.x && e.y === d.y && e.w === d.w && e.h === d.h)) displays.push(d);
+        }
+      }
     }
     if (!displays.length) return null;
     if (!displays.some((d) => d.p)) displays[0].p = true;
@@ -563,6 +631,126 @@ function closeOutputWindow() {
   return failed ? { ok: false, error: failed } : { ok: true };
 }
 
+/**
+ * 探测当前 Wayland 会话下是否有可用的 Xwayland（DISPLAY + X socket）。
+ * 有的话可给 Chromium 加 --ozone-platform=x11，使其作为 Xwayland 客户端，
+ * 从而让 --window-position 与 xdotool/wmctrl 对它生效。
+ */
+function hasXwayland() {
+  if (IS_WIN || platform() === 'darwin') return false;
+  if (!process.env.DISPLAY) return false;
+  try {
+    if (readdirSync('/tmp/.X11-unix').some((f) => /^X\d+$/.test(f))) {
+      // socket 文件可能存在但 X server 已死：用 xdpyinfo 做一次活性探测。
+      // 只有确认 xdpyinfo 存在且探测失败才否定；工具本身缺失时退回 socket 判据（兼容老系统）。
+      try {
+        execFileSync('xdpyinfo', ['-display', process.env.DISPLAY], { stdio: 'ignore', timeout: 2000 });
+        return true;
+      } catch (_) {
+        try { execFileSync('which', ['xdpyinfo'], { stdio: 'ignore', timeout: 1000 }); return false; }
+        catch (_) { return true; }
+      }
+    }
+  } catch (_) { /* 无 socket */ }
+  return false;
+}
+
+/**
+ * X11/Xwayland 下启动后强制把输出窗口移到扩展屏（"事后保证"手段）。
+ * 背景：deepin/kwin 等 WM 对 --kiosk 全屏窗口忽略或延迟应用 --window-position，
+ * 窗口会落回主屏。这里轮询找到标题唯一的输出窗口，用 wmctrl/xdotool 强制移到
+ * secondary 几何，回读校验成功后重申全屏——WM 会把全屏窗口铺满它所在显示器。
+ * 仅 Linux X11/Xwayland 有效（调用处已过滤平台与会话）；工具缺失时优雅降级。
+ */
+function forceOutputWindowPosition(x, y, w, h) {
+  const resolveCmd = (cmd) => {
+    try {
+      const out = execFileSync('which', [cmd], { encoding: 'utf8', timeout: 2000 }).trim().split(/\r?\n/)[0];
+      if (out && existsSync(out.trim())) return out.trim();
+    } catch (_) { /* 继续 */ }
+    return null;
+  };
+  const xdotool = resolveCmd('xdotool');
+  const wmctrl = resolveCmd('wmctrl');
+  if (!xdotool && !wmctrl) return; // 两个工具都缺：保持 --window-position 现状
+  const TITLE = 'vMix Director — Program Output';
+  let tries = 0;
+  const MAX_TRIES = 25; // 25 * 400ms = 10s
+  // 回读窗口 X/Y 判断是否已落在目标屏。kiosk 全屏铺满 secondary 时其原点通常正好
+  // 等于 secondary 的 x/y。容差放宽到 32px，兼容 WM frame extents 与 HiDPI 取整。
+  const TOL = 32;
+  const atTarget = (id) => {
+    // 优先 xdotool getwindowgeometry；无 xdotool 时用 wmctrl -lG 回读（第 3、4 列为 X/Y）。
+    if (xdotool) {
+      try {
+        const out = execFileSync(xdotool, ['getwindowgeometry', '--shell', String(id)], { encoding: 'utf8', timeout: 1500 });
+        const g = {};
+        out.split(/\r?\n/).forEach((l) => { const m = l.match(/^(X|Y)=(-?\d+)/); if (m) g[m[1]] = +m[2]; });
+        if (typeof g.X === 'number' && typeof g.Y === 'number') return Math.abs(g.X - x) <= TOL && Math.abs(g.Y - y) <= TOL;
+      } catch (_) { /* 落到 wmctrl fallback */ }
+    }
+    if (wmctrl) {
+      try {
+        const out = execFileSync(wmctrl, ['-lG'], { encoding: 'utf8', timeout: 1500 });
+        const line = out.split(/\r?\n/).find((l) => l.trim().split(/\s+/)[0] === String(id));
+        if (line) {
+          const parts = line.trim().split(/\s+/);
+          const gx = +parts[2], gy = +parts[3];
+          if (Number.isFinite(gx) && Number.isFinite(gy)) return Math.abs(gx - x) <= TOL && Math.abs(gy - y) <= TOL;
+        }
+      } catch (_) {}
+    }
+    return false;
+  };
+  const poll = () => {
+    tries++;
+    let ids = [];
+    try {
+      if (xdotool) {
+        const out = execFileSync(xdotool, ['search', '--name', TITLE], { encoding: 'utf8', timeout: 3000 });
+        ids = out.trim().split(/\r?\n/).filter(Boolean);
+      } else {
+        const out = execFileSync(wmctrl, ['-l'], { encoding: 'utf8', timeout: 3000 });
+        ids = out.split(/\r?\n/).filter((l) => l.indexOf(TITLE) >= 0).map((l) => l.trim().split(/\s+/)[0]).filter(Boolean);
+      }
+    } catch (_) { /* 窗口尚未出现 */ }
+    if (!ids.length) {
+      if (tries < MAX_TRIES) setTimeout(poll, 400);
+      return;
+    }
+    let moved = ids.length > 0;
+    for (const id of ids) {
+      let idMoved = false;
+      // 已在目标屏：重申一次全屏（幂等），避免此前某次 remove 后未恢复；不再移动以免闪烁。
+      if (atTarget(id)) {
+        if (wmctrl) { try { execFileSync(wmctrl, ['-i', '-r', id, '-b', 'add,fullscreen'], { encoding: 'utf8', timeout: 3000 }); } catch (_) {} }
+        idMoved = true;
+      } else if (wmctrl) {
+        // 部分 WM 拒绝移动全屏/最大化窗口：先解除，再移动，最后务必恢复全屏。
+        try { execFileSync(wmctrl, ['-i', '-r', id, '-b', 'remove,fullscreen,maximized_vert,maximized_horz'], { encoding: 'utf8', timeout: 1500 }); } catch (_) {}
+        try {
+          execFileSync(wmctrl, ['-i', '-r', id, '-e', '0,' + x + ',' + y + ',' + w + ',' + h], { encoding: 'utf8', timeout: 1500 });
+        } catch (_) { /* 继续尝试恢复全屏 */ }
+        // 无论移动成功与否都要恢复全屏，否则窗口卡在非全屏，比不打补丁更糟。
+        try { execFileSync(wmctrl, ['-i', '-r', id, '-b', 'add,fullscreen'], { encoding: 'utf8', timeout: 1500 }); } catch (_) {}
+        // 关键：全屏恢复后再回读。WM 常在全屏时把窗口重新摆回主屏，必须以最终状态为准。
+        idMoved = atTarget(id);
+      } else {
+        // 仅 xdotool：直接移动+改尺寸，全屏交由 --kiosk 自身维持。
+        try {
+          execFileSync(xdotool, ['windowmove', String(id), String(x), String(y)], { encoding: 'utf8', timeout: 1500 });
+          execFileSync(xdotool, ['windowsize', String(id), String(w), String(h)], { encoding: 'utf8', timeout: 1500 });
+        } catch (_) {}
+        idMoved = atTarget(id);
+      }
+      if (!idMoved) moved = false;
+    }
+    if (moved || tries >= MAX_TRIES) return; // 成功或耗尽重试：结束
+    setTimeout(poll, 400);
+  };
+  setTimeout(poll, 600); // 给窗口一点启动时间
+}
+
 function openOutputWindow(url) {
   let edge = findEdge(), usingRenderer = false;
   if (!edge) {
@@ -574,6 +762,8 @@ function openOutputWindow(url) {
   // 先清理旧的输出进程：Edge 单实例机制会把新启动命令转发给仍在运行的旧实例，
   // 导致 --kiosk 等新参数不生效（旧窗口仍是普通全屏、可退出、有右键菜单）。
   closeOutputWindow();
+  // 给被 kill 的旧进程一点时间释放 user-data-dir 单实例锁，避免新实例把参数转发给将死的旧窗口。
+  sleepSync(350);
   const geo = queryDisplays();
   let x = 0, y = 0, w = 1280, h = 720, target = 'primary';
   if (geo && geo.secondary) {
@@ -589,9 +779,7 @@ function openOutputWindow(url) {
   }
   // Wayland 会话下 Chromium 系浏览器忽略 --window-position，窗口必落主屏；
   // xrandr 也拿不到真实扩展屏几何。把检测结果回传面板用于提示用户切 X11。
-  const wayland = !IS_WIN && platform() !== 'darwin' && (
-    /wayland/i.test(process.env.XDG_SESSION_TYPE || '') || !!process.env.WAYLAND_DISPLAY
-  );
+  const wayland = isWaylandSession();
   const userDataDir = usingRenderer ? rendererUserDataDir() : outputUserDataDir();
   const args = [
     '--user-data-dir=' + userDataDir,
@@ -615,6 +803,14 @@ function openOutputWindow(url) {
     // 减少首启联网等待（国内网络下明显加快首帧）。
     args.push('--disable-background-networking', '--disable-component-update', '--disable-default-apps');
   }
+  // Wayland 会话若存在 Xwayland：强制浏览器走 X11 后端。原生 Wayland 窗口既忽略
+  // --window-position，也无法被 xdotool/wmctrl 定位；走 Xwayland 后二者才生效。
+  // 覆盖 renderer 与系统 deepin-browser（都是 Chromium 系，接受该参数）。
+  let xwayland = false;
+  if (wayland && hasXwayland()) {
+    args.push('--ozone-platform=x11');
+    xwayland = true;
+  }
   try {
     const child = spawn(edge, args, { detached: true, stdio: 'ignore', windowsHide: false });
     child.unref();
@@ -622,7 +818,14 @@ function openOutputWindow(url) {
     // 监听并在窗口尚未确认前记录，至少让 /open 响应带上错误。
     let spawnErr = null;
     child.on('error', (e) => { spawnErr = String(e && e.message || e); });
-    return { ok: true, target, x, y, w, h, wayland, spawnErr, usingRenderer };
+    // X11 下启动后强制把窗口移到扩展屏（deepin/kwin 常忽略 --window-position）。
+    // 异步轮询，不阻塞 /open 响应；Wayland / Windows / macOS 自动跳过。
+    if (target === 'secondary' && (!wayland || xwayland)) forceOutputWindowPosition(x, y, w, h);
+    // 明确告警：Wayland 无 Xwayland，或有 Xwayland 但仍拿不到副屏几何（需手动指定）。
+    let warning = '';
+    if (wayland && !xwayland) warning = 'wayland-no-xwayland';
+    else if (wayland && xwayland && target !== 'secondary') warning = 'secondary-unknown-on-wayland';
+    return { ok: true, target, x, y, w, h, wayland, xwayland, spawnErr, usingRenderer, warning };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
@@ -1199,6 +1402,11 @@ export function apply(ctx) {
     if (url.pathname === '/status' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ open: outputWindowOpen })); return;
+    }
+    // 显示器几何（供面板诊断/显示目标屏信息；只读）。
+    if (url.pathname === '/displays' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(queryDisplays() || { displays: [], secondary: null })); return;
     }
     if (url.pathname === '/stream' && req.method === 'GET') {
       res.writeHead(200, {
