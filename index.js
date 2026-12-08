@@ -218,6 +218,11 @@ function ovKf(anim, entering){
   }
   return entering?[{opacity:0},{opacity:1}]:[{opacity:1},{opacity:0}];
 }
+function hexToRgba(hex,a){
+  var m=/^#([0-9a-fA-F]{6})$/.exec(String(hex||'').trim());
+  if(m){var h=m[1];var r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);return 'rgba('+r+','+g+','+b+','+a+')';}
+  return hex;
+}
 function renderOverlays(list){
   list=Array.isArray(list)?list:[];
   // sig 按通道号排序，与 z/anim/on/ver 无关：改层级或动画不重建 DOM（视频不从头播放）
@@ -288,6 +293,37 @@ function renderOverlays(list){
     if(!on)return;
     if(o.kind==='title'){
       node.t.textContent=o.title||'';node.s.textContent=o.subtitle||'';
+      // 字幕文字样式：字号/颜色/字体/描边/行距/粗体作用于标题与副标题。
+      var ff=(typeof o.titleFontFamily==='string'&&o.titleFontFamily.trim())?o.titleFontFamily.trim():'';
+      var fs=(typeof o.titleFontSize==='number'&&o.titleFontSize>=8)?o.titleFontSize:null;
+      var tc=(typeof o.titleColor==='string'&&o.titleColor)?o.titleColor:'';
+      var sw=(typeof o.titleStroke==='number'&&o.titleStroke>=0)?o.titleStroke:null;
+      var sc=(typeof o.titleStrokeColor==='string'&&o.titleStrokeColor)?o.titleStrokeColor:'';
+      var lh=(typeof o.titleLineHeight==='number'&&o.titleLineHeight>=0.8)?o.titleLineHeight:null;
+      var bold=(o.titleBold===true);
+      // 每次渲染先清掉上次写入的内联样式，这样清空文本框 / 取消勾选时
+      // 才能回退到 CSS 类默认值（node.t/.node.s 的 .ot/.os、node.tf 的 .ovtf）。
+      var titleProps=['fontFamily','fontSize','color','webkitTextStroke','lineHeight','fontWeight'];
+      [node.t,node.s].forEach(function(n){
+        if(!n)return;
+        titleProps.forEach(function(p){try{n.style.removeProperty(p);}catch(e){}});
+        if(ff)n.style.fontFamily=ff;
+        if(fs!==null)n.style.fontSize=fs+'px';
+        if(tc)n.style.color=tc;
+        if(sw!==null&&sc)n.style.webkitTextStroke=sw+'px '+sc;
+        if(lh!==null)n.style.lineHeight=String(lh);
+        if(bold)n.style.fontWeight='800';
+      });
+      // 背景色/不透明度：标题框 .ovtf。
+      if(node.tf){
+        try{node.tf.style.removeProperty('background-color');}catch(e){}
+        if(typeof o.titleBg==='string'&&o.titleBg){
+          var op=(typeof o.titleBgOpacity==='number')?Math.max(0,Math.min(100,o.titleBgOpacity))/100:0.66;
+          try{node.tf.style.backgroundColor=hexToRgba(o.titleBg,op);}catch(e){}
+        }
+        var ta=(['left','center','right'].indexOf(o.titleAlign)>=0)?o.titleAlign:'center';
+        node.tf.style.textAlign=ta;
+      }
     } else if(node.m){
       var url=o.url||'';
       if(node.m.dataset.src!==url){node.m.src=url;node.m.dataset.src=url;}
@@ -600,6 +636,10 @@ function rendererUserDataDir() {
   return join(IS_WIN ? (process.env.TEMP || tmpdir()) : tmpdir(), 'vmix-director-output-renderer');
 }
 function closeOutputWindow() {
+  // 关闭时同步清掉进程句柄，避免 dispose 重复 kill 已退出的进程。
+  // 声明在文件后部的模块级 let outputChild 在这里被引用是安全的：
+  // closeOutputWindow 只在请求处理期调用，届时模块初始化早已完成。
+  try { outputChild = null; } catch (_) {}
   const dirs = [outputUserDataDir(), rendererUserDataDir()];
   let failed = null;
   for (const dir of dirs) {
@@ -814,6 +854,7 @@ function openOutputWindow(url) {
   try {
     const child = spawn(edge, args, { detached: true, stdio: 'ignore', windowsHide: false });
     child.unref();
+    outputChild = child;
     // spawn 的 ENOENT/EACCES 是异步 error 事件，同步 try/catch 抓不到；
     // 监听并在窗口尚未确认前记录，至少让 /open 响应带上错误。
     let spawnErr = null;
@@ -851,6 +892,7 @@ let rendererStatus = { status: 'idle', progress: 0, bytes: 0, total: 0, error: '
 let rendererJob = null;
 let rendererGeneration = 0; // 每次 install/cancel 递增，使旧 flow 立即失效
 let rendererLastError = '';
+let outputChild = null; // 输出窗口进程句柄：dispose 时主动杀掉，避免孤儿 Chromium 累积
 
 function renderLog(...a) { console.log('[vmix-renderer]', ...a); }
 function rendererPlatform() {
@@ -1683,6 +1725,10 @@ export function apply(ctx) {
       for (const client of sseClients) { try { client.end(); } catch (_) {} }
       sseClients.clear();
       try { server.close(); } catch (_) { /* ignore */ }
+      // 崩溃修复：插件 dispose 时杀掉输出子进程，避免 detached+unref 的 kiosk 窗口变孤儿累积。
+      if (outputChild && !outputChild.killed) { try { outputChild.kill(); } catch (_) {} }
+      outputChild = null;
+      try { closeOutputWindow(); } catch (_) {}
     };
   }, 'vmix-director: output server');
 }
