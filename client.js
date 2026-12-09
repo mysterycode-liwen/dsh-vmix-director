@@ -614,13 +614,28 @@ window.__ModuleLoader__.load({
         return map;
       }
 
-      var SCHEME_COLOR = {
+      var DEFAULT_SCHEME_COLOR = {
         tx1: '#000000', bg1: '#FFFFFF', tx2: '#44546A', bg2: '#E7E6E6',
         accent1: '#4472C4', accent2: '#ED7D31', accent3: '#A5A5A5',
         accent4: '#FFC000', accent5: '#5B9BD5', accent6: '#70AD47',
-        hlink: '#0563C1', folHlink: '#954F72', phClr: '#000000', dk1: '#000000', lt1: '#FFFFFF'
+        hlink: '#0563C1', folHlink: '#954F72', phClr: '#000000', dk1: '#000000', lt1: '#FFFFFF',
+        dk2: '#44546A', lt2: '#E7E6E6'
       };
+      // 每次 parseAndRender 开始时重置为默认副本，避免多个 PPT 之间主题色串味。
+      var activeScheme = Object.assign({}, DEFAULT_SCHEME_COLOR);
 
+      function srgbClrOf(node) {
+        if (!node) return '';
+        var c = named(node, 'srgbClr');
+        var v = c ? attr(c, 'val') : '';
+        return (v && /^[0-9a-fA-F]{6}$/.test(v)) ? '#' + v : '';
+      }
+      function sysClrOf(node) {
+        if (!node) return '';
+        var c = named(node, 'sysClr');
+        var v = c ? (attr(c, 'lastClr') || attr(c, 'val')) : '';
+        return (v && /^[0-9a-fA-F]{6}$/.test(v)) ? '#' + v : '';
+      }
       // 从某个带 fill 的元素（rPr / pPr / bgPr）里取颜色
       function colorOf(fillParent, dflt) {
         if (!fillParent) return dflt;
@@ -634,7 +649,7 @@ window.__ModuleLoader__.load({
         var scheme = named(solid, 'schemeClr');
         if (scheme) {
           var key = attr(scheme, 'val');
-          if (SCHEME_COLOR[key]) return SCHEME_COLOR[key];
+          if (activeScheme[key]) return activeScheme[key];
         }
         var prst = named(solid, 'prstClr');
         if (prst) return attr(prst, 'val') || dflt;
@@ -717,6 +732,8 @@ window.__ModuleLoader__.load({
 
       async function parseAndRender(file, onProgress) {
         var progress = typeof onProgress === 'function' ? onProgress : function () {};
+        // 每次解析都从默认主题色开始，避免上一次 PPT 的主题色残留到本次。
+        activeScheme = Object.assign({}, DEFAULT_SCHEME_COLOR);
         try {
           if (!file || typeof file.arrayBuffer !== 'function') {
             throw mkErr('parse', '无效的文件对象');
@@ -760,6 +777,33 @@ window.__ModuleLoader__.load({
           // 画布每 EMU 占 sx 像素 → 每磅占 sx*914400/72 像素。
           // 即 fpx = sz/100*(96/72)*scale，其中 scale = sx*914400/96。
           var fontScale = sx * 914400 / 96;
+
+          // ---- 主题色：读取 theme1.xml 的 clrScheme，覆盖默认方案色 ----
+          try {
+            var themeBytes = await zip.getEntry('ppt/theme/theme1.xml');
+            if (themeBytes) {
+              var themeRoot = parseXml(decodeUtf8(themeBytes));
+              var clrScheme = descendants(themeRoot, 'clrScheme')[0];
+              if (clrScheme) {
+                var schemeMap = { dk1: 'dk1', lt1: 'lt1', dk2: 'dk2', lt2: 'lt2',
+                  accent1: 'accent1', accent2: 'accent2', accent3: 'accent3',
+                  accent4: 'accent4', accent5: 'accent5', accent6: 'accent6',
+                  hlink: 'hlink', folHlink: 'folHlink' };
+                var schemeChildren = childrenOf(clrScheme);
+                for (var sci = 0; sci < schemeChildren.length; sci++) {
+                  var scn = schemeChildren[sci];
+                  var skey = localName(scn);
+                  if (!schemeMap[skey]) continue;
+                  var cs = srgbClrOf(scn) || sysClrOf(scn);
+                  if (cs) activeScheme[schemeMap[skey]] = cs;
+                }
+                activeScheme.tx1 = activeScheme.dk1;
+                activeScheme.bg1 = activeScheme.lt1;
+                activeScheme.tx2 = activeScheme.dk2;
+                activeScheme.bg2 = activeScheme.lt2;
+              }
+            }
+          } catch (e) { /* 主题读取失败则沿用默认方案色 */ }
 
           // ---- 幻灯片顺序 ----
           var presRels = await loadRels(zip, 'ppt/_rels/presentation.xml.rels');
@@ -879,7 +923,7 @@ window.__ModuleLoader__.load({
                   var c = pcs[ci];
                   var ln = localName(c);
                   if (ln === 'br') {
-                    chunks.push({ text: '', br: true, sz: baseSz, color: baseColor, bold: baseBold });
+                    chunks.push({ text: '', br: true, sz: baseSz, color: baseColor, bold: baseBold, face: '' });
                     continue;
                   }
                   if (ln === 'r' || ln === 'fld') {
@@ -887,11 +931,19 @@ window.__ModuleLoader__.load({
                     var tNode = descendants(c, 't')[0];
                     var txt = tNode ? textOf(tNode) : '';
                     if (!txt) continue;
+                    var latin = rPr ? descendants(rPr, 'latin')[0] : null;
+                    var ea = rPr ? descendants(rPr, 'ea')[0] : null;
+                    var faceNode = latin || ea;
+                    var face = faceNode ? (attr(faceNode, 'typeface') || '') : '';
+                    // 主题字体占位符（+mn-lt/+mj-lt）或含特殊字符的名字会让整条
+                    // ctx.font 失效、字号回退到默认，故只保留安全的字体名。
+                    if (face && (face.charAt(0) === '+' || !/[A-Za-z0-9\u4e00-\u9fa5 \-]/.test(face))) face = '';
                     chunks.push({
                       text: txt,
                       sz: num(attr(rPr, 'sz'), baseSz),
                       color: colorOf(rPr, baseColor),
                       bold: attr(rPr, 'b') === '1' ? true : baseBold,
+                      face: face || '',
                       br: false
                     });
                   }
@@ -907,7 +959,7 @@ window.__ModuleLoader__.load({
                     if (gi > 0 || ch.br) lines.push([]);
                     if (segs[gi]) {
                       lines[lines.length - 1].push({
-                        text: segs[gi], sz: ch.sz, color: ch.color, bold: ch.bold
+                        text: segs[gi], sz: ch.sz, color: ch.color, bold: ch.bold, face: ch.face
                       });
                     }
                   }
@@ -922,7 +974,7 @@ window.__ModuleLoader__.load({
                     var seg = line[mi];
                     var fpx = Math.max(4, Math.min(400, seg.sz / 100 * 96 / 72 * fontScale));
                     seg.px = fpx;
-                    ctx.font = (seg.bold ? 'bold ' : '') + fpx + 'px sans-serif';
+                    ctx.font = (seg.bold ? 'bold ' : '') + fpx + 'px ' + (seg.face && seg.face.indexOf(' ') >= 0 ? '"' + seg.face.replace(/"/g, '') + '"' : (seg.face || 'sans-serif'));
                     seg.width = ctx.measureText(seg.text).width;
                     totalW += seg.width;
                     if (fpx > maxSz) maxSz = fpx;
@@ -935,7 +987,7 @@ window.__ModuleLoader__.load({
                   var cursor = startX;
                   for (var ni = 0; ni < line.length; ni++) {
                     var seg2 = line[ni];
-                    ctx.font = (seg2.bold ? 'bold ' : '') + seg2.px + 'px sans-serif';
+                    ctx.font = (seg2.bold ? 'bold ' : '') + seg2.px + 'px ' + (seg2.face && seg2.face.indexOf(' ') >= 0 ? '"' + seg2.face.replace(/"/g, '') + '"' : (seg2.face || 'sans-serif'));
                     ctx.fillStyle = seg2.color;
                     ctx.fillText(seg2.text, cursor, lineY);
                     cursor += seg2.width;
@@ -946,17 +998,18 @@ window.__ModuleLoader__.load({
               ctx.restore();
             }
 
-            var pendingImages = [];
-
+            // 按 spTree 原始顺序统一绘制：文本与图片共用 drawOps 队列，
+            // 修复“图片永远盖在文字上”的 z-order 错误。
+            var drawOps = [];
             function walk(node, tr) {
               var cs = childrenOf(node);
               for (var i = 0; i < cs.length; i++) {
                 var c = cs[i];
                 var ln = localName(c);
                 if (ln === 'sp') {
-                  drawTextShape(c, tr);
+                  drawOps.push({ kind: 'text', node: c, tr: tr });
                 } else if (ln === 'pic') {
-                  pendingImages.push({ node: c, tr: tr });
+                  drawOps.push({ kind: 'image', node: c, tr: tr });
                 } else if (ln === 'grpSp') {
                   var gx = firstXfrm(c, ['grpSpPr']);
                   var ntr = tr;
@@ -974,9 +1027,11 @@ window.__ModuleLoader__.load({
             }
             walk(spTree, identity());
 
-            for (var ii = 0; ii < pendingImages.length; ii++) {
-              var pic = pendingImages[ii];
-              var blip = descendants(pic.node, 'blip')[0];
+            for (var ii = 0; ii < drawOps.length; ii++) {
+              var op = drawOps[ii];
+              if (op.kind === 'text') { drawTextShape(op.node, op.tr); continue; }
+              var pic = op.node;
+              var blip = descendants(pic, 'blip')[0];
               var embed = blip ? (attr(blip, 'embed') || attr(blip, 'r:embed')) : null;
               if (!embed) continue;
               var rel = slideRels.get(embed);
@@ -990,8 +1045,8 @@ window.__ModuleLoader__.load({
                 bitmap = await decodeImage(new Blob([imgBytes], { type: mimeOf(mediaPath) }));
                 bitmapCache.set(mediaPath, bitmap);
               }
-              var pxfrm = firstXfrm(pic.node, ['spPr']);
-              var pbox = mapRect(rectOf(pxfrm, W, H), pic.tr);
+              var pxfrm = firstXfrm(pic, ['spPr']);
+              var pbox = mapRect(rectOf(pxfrm, W, H), op.tr);
               if (pbox.w > 0 && pbox.h > 0) {
                 ctx.drawImage(bitmap, pbox.x, pbox.y, pbox.w, pbox.h);
               }
@@ -1713,10 +1768,10 @@ window.__ModuleLoader__.load({
           : null,
         h('div', { className: 'vd-thumb-grid' }),
         hasMedia && kind === 'image'
-          ? h('img', { className: 'vd-media on', src: url, alt: '', style: tfStyle })
+          ? h('img', { key: url, className: 'vd-media on', src: url, alt: '', style: tfStyle })
           : hasMedia && kind === 'video'
             ? h('video', {
-              className: 'vd-media on', crossOrigin: 'anonymous', src: url, style: tfStyle,
+              key: url, className: 'vd-media on', crossOrigin: 'anonymous', src: url, style: tfStyle,
               muted: muted !== false, // 默认静音（预览/源卡片）；节目总线未输出时可传 false 发声
               volume: (typeof volume === 'number' && volume >= 0 && volume <= 1) ? volume : 1,
               playsInline: true,
@@ -3044,6 +3099,18 @@ window.__ModuleLoader__.load({
         pptLastAdvanceRef.current[id] = Date.now();
         patchSource(id, { pptAuto: !s.pptAuto });
       }
+      // PGM/PVW 监视器与源卡片共用同一套 PPT 翻页控件，保证节目/预览是 PPT 时能翻页。
+      function pptTransport(src) {
+        if (!src || src.kind !== 'PPT') return null;
+        const total = (src.pptSlides || []).length;
+        return [
+          h('button', { key: 'pptPrev', type: 'button', className: 'vd-mini', title: t('pptPrev'), 'aria-label': t('pptPrev') + ' ' + src.name, disabled: total < 2, onClick: () => gotoPptSlide(src.id, (src.pptSlide || 1) - 1) }, '◀'),
+          h('span', { key: 'pptPage', className: 'vd-vol-num', style: { minWidth: 0 } }, t('pptPage').replace('{n}', String(src.pptSlide || 1)).replace('{total}', String(total))),
+          h('button', { key: 'pptNext', type: 'button', className: 'vd-mini', title: t('pptNext'), 'aria-label': t('pptNext') + ' ' + src.name, disabled: total < 2, onClick: () => gotoPptSlide(src.id, (src.pptSlide || 1) + 1) }, '▶'),
+          h('button', { key: 'pptAuto', type: 'button', className: 'vd-mini' + (src.pptAuto ? ' is-on' : ''), title: t('pptAuto'), 'aria-label': t('pptAuto') + ' ' + src.name, disabled: total < 2, onClick: () => togglePptAuto(src.id) }, '⏵'),
+          h('button', { key: 'pptClear', type: 'button', className: 'vd-mini', title: t('clearMedia'), 'aria-label': t('clearMedia') + ' ' + src.name, onClick: () => clearMedia(src.id) }, '×'),
+        ];
+      }
       // 把一个本地文件注册到 Host 媒体服务，返回 { kind, info }；不支持的格式抛 code='unsupported'。
       // 文件选择与拖入添加共用，保证原路径直连/大文件流式上传的行为一致。
       async function registerMedia(file) {
@@ -3706,6 +3773,8 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'vd-transport-label' }, t('previewTransport')),
                 previewSource && previewSource.kind === 'TITLE'
                   ? h('span', { className: 'vd-transport-empty' }, t('titleSource'))
+                  : previewSource && previewSource.kind === 'PPT' && pptTransport(previewSource)
+                  ? pptTransport(previewSource)
                   : (pvHasVideo ? [
                       h('button', { key: 'play', type: 'button', className: 'vd-mini' + (previewSource.mediaPlaying ? ' is-on' : ''), title: previewSource.mediaPlaying ? t('pause') : t('play'), 'aria-label': previewSource.mediaPlaying ? t('pause') : t('play'), onClick: () => togglePlay(previewSource.id) }, previewSource.mediaPlaying ? '⏸' : '▶'),
                       h('button', { key: 'stop', type: 'button', className: 'vd-mini', title: t('stop'), 'aria-label': t('stop'), onClick: () => stopMedia(previewSource.id) }, '⏹'),
@@ -3716,7 +3785,7 @@ window.__ModuleLoader__.load({
                       h('button', { key: 'loop', type: 'button', className: 'vd-mini' + (previewSource.mediaLoop ? ' is-on' : ''), title: t('loop'), 'aria-label': t('loop'), onClick: () => toggleLoop(previewSource.id) }, '↻'),
                       h('button', { key: 'clear', type: 'button', className: 'vd-mini', title: t('clearMedia'), 'aria-label': t('clearMedia'), onClick: () => clearMedia(previewSource.id) }, '×'),
                     ] : h('button', { type: 'button', className: 'vd-mini', title: t('uploadMedia'), 'aria-label': t('uploadMedia'), disabled: (mediaBusy && targetSourceRef.current === (previewSource && previewSource.id)) || !previewSource, onClick: () => { if (previewSource) pickMedia(previewSource.id); } }, mediaBusy && targetSourceRef.current === (previewSource && previewSource.id) ? '⏳' : '📁')),
-                !pvHasVideo && !(previewSource && previewSource.kind === 'TITLE')
+                !pvHasVideo && !(previewSource && previewSource.kind === 'TITLE') && !(previewSource && previewSource.kind === 'PPT')
                   ? h('span', { className: 'vd-transport-empty' }, t('noPvVideo'))
                   : null,
               ),
@@ -3819,7 +3888,9 @@ window.__ModuleLoader__.load({
               // 节目播放控制栏：直接控制当前节目视频的播放/暂停/停止/循环/进度/导入。
               h('div', { className: 'vd-transport' },
                 h('span', { className: 'vd-transport-label' }, t('programTransport')),
-                baseProgramSource && baseProgramSource.mediaKind === 'video' && baseProgramSource.mediaUrl ? [
+                baseProgramSource && baseProgramSource.kind === 'PPT' && pptTransport(baseProgramSource)
+                  ? pptTransport(baseProgramSource)
+                  : baseProgramSource && baseProgramSource.mediaKind === 'video' && baseProgramSource.mediaUrl ? [
                   h('button', {
                     key: 'play', type: 'button',
                     className: 'vd-mini' + (baseProgramSource.mediaPlaying ? ' is-on' : ''),
@@ -3865,7 +3936,7 @@ window.__ModuleLoader__.load({
                   disabled: (mediaBusy && targetSourceRef.current === (baseProgramSource && baseProgramSource.id)) || !baseProgramSource,
                   onClick: () => { if (baseProgramSource) pickMedia(baseProgramSource.id); },
                 }, mediaBusy && targetSourceRef.current === (baseProgramSource && baseProgramSource.id) ? '⏳' : '📁'),
-                !(baseProgramSource && baseProgramSource.mediaKind === 'video' && baseProgramSource.mediaUrl)
+                !(baseProgramSource && baseProgramSource.mediaKind === 'video' && baseProgramSource.mediaUrl) && !(baseProgramSource && baseProgramSource.kind === 'PPT')
                   ? h('span', { className: 'vd-transport-empty' }, t('noPgmVideo'))
                   : null,
               ),
