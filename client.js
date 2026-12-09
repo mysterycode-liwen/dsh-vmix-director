@@ -1799,9 +1799,11 @@ window.__ModuleLoader__.load({
             })
             : null,
         hasMedia ? h('div', { className: 'vd-media-tag' }, mediaTag) : null,
+        // 缩略图是小尺寸预览：字号/描边需按 0.42 缩放以自适应卡片，
+        // 与节目叠加预览(ovPreviewTextStyle)一致，避免真实字号在大改字号后溢出。
         source.kind === 'TITLE' ? h('div', { className: 'vd-title-preview', style: previewBoxStyle(source) },
-          h('div', { className: 'ttp-t', style: previewTextStyle(source, false) }, source.titleText || t('titleSource')),
-          h('div', { className: 'ttp-s', style: previewTextStyle(source, true) }, source.subtitleText || ''),
+          h('div', { className: 'ttp-t', style: ovPreviewTextStyle(source, false, 20) }, source.titleText || t('titleSource')),
+          h('div', { className: 'ttp-s', style: ovPreviewTextStyle(source, true, 14) }, source.subtitleText || ''),
         ) : null,
         badge ? h('div', { className: 'vd-thumb-badge' }, badge) : null,
         h('div', { className: 'vd-thumb-name' }, source.name),
@@ -1810,11 +1812,18 @@ window.__ModuleLoader__.load({
 
     // 缩略图尺寸的通道叠加预览：按输出页同样的规则合成节目底图 + 已上屏通道。
     // 缩放真实字幕字号以适配小尺寸预览（输出页用真实字号/视口单位）。
-    function ovPreviewTextStyle(o, isSub) {
+    function ovPreviewTextStyle(o, isSub, maxPx) {
       const st = previewTextStyle(o, isSub);
       if (st.fontSize) {
         const px = parseFloat(st.fontSize);
-        if (!isNaN(px)) st.fontSize = Math.max(6, Math.round(px * 0.42)) + 'px';
+        if (!isNaN(px)) {
+          const raw = px * 0.42;
+          const cap = maxPx || 999;
+          // 未触顶按 0.42 等比缩放；触顶后仍让字号缓慢增长，
+          // 保证调大字号时缩略图肉眼可见地同步变化，同时不撑破小卡片。
+          const scaled = raw <= cap ? raw : cap + (raw - cap) * 0.18;
+          st.fontSize = Math.max(6, Math.round(scaled)) + 'px';
+        }
       }
       if (st.WebkitTextStroke) {
         st.WebkitTextStroke = st.WebkitTextStroke.replace(/^([\d.]+)px/, function (m, w) {
