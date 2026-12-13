@@ -25,6 +25,18 @@ import { join, extname, basename, resolve, sep } from 'node:path';
 import { tmpdir, platform, homedir } from 'node:os';
 import https from 'node:https';
 
+// 全局兜底：绝不让任何异步 error 杀死整个 DSH Host 进程。
+// 媒体流的 error 已在 pipeMediaFile 就地兜住，这里是有备无患的最后一道防线。
+// 具名保存引用以便插件 dispose 时移除，避免长期污染整个 DSH Host 进程（影响其它插件）。
+function onUncaught(err) {
+  try { console.error('[vmix-director] uncaughtException:', err && (err.stack || err.message || err)); } catch (_) {}
+}
+function onUnhandledRejection(reason) {
+  try { console.error('[vmix-director] unhandledRejection:', reason && (reason.stack || reason.message || reason)); } catch (_) {}
+}
+process.on('uncaughtException', onUncaught);
+process.on('unhandledRejection', onUnhandledRejection);
+
 const PORT = 18760;
 const HOST = '127.0.0.1';
 const MEDIA_DIR = join(tmpdir(), 'vmix-director-media');
@@ -38,6 +50,39 @@ const MEDIA_PATHS_FILE = join(tmpdir(), 'vmix-director-media-paths.json');
 let pathMap = {};
 try { pathMap = JSON.parse(readFileSync(MEDIA_PATHS_FILE, 'utf8')) || {}; } catch (_) { pathMap = {}; }
 function savePathMap() { try { writeFileSync(MEDIA_PATHS_FILE, JSON.stringify(pathMap), 'utf8'); } catch (_) {} }
+
+// 正在服务的媒体 ReadStream 集合。HTML5 <video> 在 seek/暂停/循环/切源时会频繁
+// 中止未完成的 Range 请求；pipe() 只会 unpipe，不销毁源 ReadStream，其底层 fd
+// 要等 GC 才回收——长时间循环播放时 fd 累积远快于 GC，最终撞 EMFILE。这里显式
+// 跟踪并在响应关闭时销毁，彻底切断 fd 泄漏。
+const activeMediaStreams = new Set();
+function killActiveMediaStreams() {
+  for (const rs of activeMediaStreams) { try { rs.destroy(); } catch (_) {} }
+  activeMediaStreams.clear();
+}
+function pipeMediaFile(filePath, res, opts) {
+  const rs = createReadStream(filePath, opts);
+  activeMediaStreams.add(rs);
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    activeMediaStreams.delete(rs);
+    try { rs.destroy(); } catch (_) {}
+  };
+  // 客户端提前断开（浏览器 abort / 切源 / 关输出）时必须主动销毁 ReadStream 释放 fd。
+  res.once('close', cleanup);
+  res.once('finish', cleanup);
+  rs.once('close', () => activeMediaStreams.delete(rs));
+  // 文件被删/移动（TOCTOU）或 EMFILE 时 createReadStream 会发 'error'；
+  // 不监听就会变成 uncaughtException 直接杀死 Node Host。就地兜住。
+  rs.once('error', () => {
+    activeMediaStreams.delete(rs);
+    try { if (!res.headersSent) res.writeHead(404); res.end(); } catch (_) {}
+    try { res.destroy(); } catch (_) {}
+  });
+  rs.pipe(res);
+}
 
 /** mime 到文件扩展名（用于保存上传的媒体文件）。 */
 function extForMime(mime, fallbackName) {
@@ -656,6 +701,9 @@ function closeOutputWindow() {
   // 声明在文件后部的模块级 let outputChild 在这里被引用是安全的：
   // closeOutputWindow 只在请求处理期调用，届时模块初始化早已完成。
   try { outputChild = null; } catch (_) {}
+  // 关闭输出时立即释放所有正在服务的媒体流 fd（浏览器进程被杀后其 Range 请求
+  // 的 close 事件可能来不及触发，主动销毁兜底）。
+  try { killActiveMediaStreams(); } catch (_) {}
   const dirs = [outputUserDataDir(), rendererUserDataDir()];
   let failed = null;
   for (const dir of dirs) {
@@ -848,16 +896,19 @@ function openOutputWindow(url) {
     '--window-size=' + w + ',' + h,
     '--no-first-run',
     '--no-default-browser-check',
-    '--disable-features=TranslateUI,SigninPromo,SyncPromo',
+    '--disable-features=TranslateUI,SigninPromo,SyncPromo,ChromeWhatsNewUI',
     '--disable-sync',
     // 允许网页自动播放有声视频：这样输出页的 <video> 不必强制 muted，声音可跟随节目混音台。
     '--autoplay-policy=no-user-gesture-required',
+    // 关掉升级检测器与后台组件更新：系统 Chrome 否则会在 kiosk 窗口顶部一直显示
+    // “升级到新版 / What's New”横幅。这三条必须对所有模式生效——之前只放在
+    // usingRenderer 分支里，导致用系统 Chrome 时顶部始终有升级提示。
+    // 不影响本页加载、--kiosk 全屏、--window-position 定位与自动播放策略。
+    '--disable-background-networking', '--disable-component-update', '--disable-default-apps',
   ];
   if (usingRenderer) {
     // Linux 上 Chrome for Testing 解压后 chrome-sandbox 的 SUID 位丢失，deepin 必需 --no-sandbox。
     if (!IS_WIN && platform() !== 'darwin') args.push('--no-sandbox');
-    // 减少首启联网等待（国内网络下明显加快首帧）。
-    args.push('--disable-background-networking', '--disable-component-update', '--disable-default-apps');
   }
   // Wayland 会话若存在 Xwayland：强制浏览器走 X11 后端。原生 Wayland 窗口既忽略
   // --window-position，也无法被 xdotool/wmctrl 定位；走 Xwayland 后二者才生效。
@@ -1632,12 +1683,12 @@ export function apply(ctx) {
               'Content-Length': end - start + 1,
               'Accept-Ranges': 'bytes',
             });
-            createReadStream(filePath, { start, end }).pipe(res);
+            pipeMediaFile(filePath, res, { start, end });
             return;
           }
         }
         res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes' });
-        createReadStream(filePath).pipe(res);
+        pipeMediaFile(filePath, res);
       } catch (err) {
         res.writeHead(404); res.end('not found');
       }
@@ -1743,6 +1794,11 @@ export function apply(ctx) {
       if (outputChild && !outputChild.killed) { try { outputChild.kill(); } catch (_) {} }
       outputChild = null;
       try { closeOutputWindow(); } catch (_) {}
+      // 卸载时移除全局兜底监听，避免污染整个 DSH Host 进程（影响其它插件）。
+      try {
+        process.removeListener('uncaughtException', onUncaught);
+        process.removeListener('unhandledRejection', onUnhandledRejection);
+      } catch (_) {}
     };
   }, 'vmix-director: output server');
 }
