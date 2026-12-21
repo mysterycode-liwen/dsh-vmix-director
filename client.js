@@ -1075,19 +1075,20 @@ window.__ModuleLoader__.load({
       hint: '点击输入源切换预览，用「切换/过渡」把预览送上节目。', reset: '重置',
       output: '输出到扩展屏', closeOutput: '关闭输出', fullscreen: '全屏输出',
       outputOn: '已输出', outputOff: '输出关闭',
-      outputHint: '点击「输出到扩展屏」，Host 会用 Edge 应用模式把独立节目窗口自动放到扩展屏；点击窗口右下角「全屏」即可作为导播监视器。',
-      fullscreenHint: '输出窗口会自动落在扩展屏；点击窗口右下角「全屏」即可铺满该屏。',
+      outputHint: '点击「输出到扩展屏」，Host 会通过 OBS 把节目画面全屏投影到扩展屏。请先确保 OBS 已启动并开启 WebSocket 服务器，然后在「OBS 设置」中完成连接。',
+      fullscreenHint: '节目画面由 OBS 全屏投影到扩展屏，请在 OBS 的「视图 → 投影仪」中确认目标显示器。',
+      obsSettings: 'OBS 设置', obsConnect: '连接设置', obsHost: '地址', obsPort: '端口', obsPassword: '密码',
+      obsMonitor: '投影显示器', obsMonitorAuto: '自动（OBS 默认）', obsTest: '测试连接', obsSave: '保存',
+      obsTesting: '正在测试…', obsTestOk: '连接成功（OBS {ver}）', obsTestFail: '连接失败：{err}',
+      obsSaved: 'OBS 连接设置已保存。', obsOutputInfo: 'OBS 已连接，节目正投影到扩展屏。',
+      obsNotConnected: '未连接 OBS', obsConnected: 'OBS 已连接', obsNeedConfig: '请先在「OBS 设置」中配置连接信息并测试成功。',
+      obsOpenError: 'OBS 输出失败：{err}', obsOpenNoConfig: '尚未配置 OBS，请先打开「OBS 设置」。',
       outputTag: '节目输出',
       outputInfo: '已在扩展屏打开独立输出窗口；点击窗口右下角「全屏」即可作为导播监视器。',
       outputInfoPrimary: '未检测到扩展屏，输出窗口已放在主屏；点击窗口右下角「全屏」即可作为导播监视器。',
       hostUnreachable: '无法连接本地输出服务，请稍后重试。',
       outputOpenError: '打开失败，请检查浏览器是否可用（输出到扩展屏依赖 Chromium 系浏览器）。',
       outputOpenErrorDetail: '打开失败：{err}。若自动检测不到浏览器，可在 Host 环境设置 DSH_VMIX_BROWSER 指向浏览器可执行文件后重试。',
-      rendererNeedInstall: '未检测到可用浏览器（常见于 deepin/UOS 等系统）。可一键安装专用画面引擎（约 200MB），安装后输出窗口不再依赖系统浏览器。',
-      rendererInstall: '安装专用画面引擎', rendererCancel: '取消安装', rendererRetry: '重试打开输出',
-      rendererStarting: '正在启动下载…', rendererDownloading: '正在下载引擎…', rendererExtracting: '正在解压安装…',
-      rendererReady: '引擎已就绪，正在打开输出…', rendererInstallFailed: '引擎安装失败：{err}',
-      rendererProgress: '已下载 {pct}%（{mb} MB）', rendererUnsupported: '当前系统/架构暂不支持专用引擎。',
       waylandWarn: '检测到 Wayland 会话：未能把窗口定位到扩展屏。请改用 X11 会话登录（或在设置中关闭 Wayland）后重试。',
       secondaryManualWarn: '已走 Xwayland，但未能自动获取扩展屏位置：窗口可能留在主屏。请设置环境变量 DSH_VMIX_TARGET_GEO=x,y,w,h 指定副屏坐标后重试。',
       durationDown: '缩短转场时长', durationUp: '延长转场时长', closedText: '输出已关闭',
@@ -1162,19 +1163,20 @@ window.__ModuleLoader__.load({
       hint: 'Click an input to set preview; use CUT/AUTO to send it to program.', reset: 'Reset',
       output: 'Output to display', closeOutput: 'Close output', fullscreen: 'Fullscreen',
       outputOn: 'On air output', outputOff: 'Output off',
-      outputHint: 'Click "Output to display" to auto-open a dedicated program window on the extended display. Click fullscreen in its lower-right corner to use it as a monitor.',
-      fullscreenHint: 'The output window is auto-placed on the extended display; click fullscreen in its lower-right corner to fill it.',
+      outputHint: 'Click "Output to display" to project the program fullscreen via OBS. Make sure OBS is running with its WebSocket server enabled, then configure the connection in "OBS Settings".',
+      fullscreenHint: 'The program is projected fullscreen by OBS; confirm the target display in OBS "View → Projector".',
+      obsSettings: 'OBS Settings', obsConnect: 'Connection', obsHost: 'Host', obsPort: 'Port', obsPassword: 'Password',
+      obsMonitor: 'Projector display', obsMonitorAuto: 'Auto (OBS default)', obsTest: 'Test connection', obsSave: 'Save',
+      obsTesting: 'Testing…', obsTestOk: 'Connected (OBS {ver})', obsTestFail: 'Connection failed: {err}',
+      obsSaved: 'OBS connection settings saved.', obsOutputInfo: 'OBS connected; program is projected to the extended display.',
+      obsNotConnected: 'OBS not connected', obsConnected: 'OBS connected', obsNeedConfig: 'Configure the connection in "OBS Settings" and test it first.',
+      obsOpenError: 'OBS output failed: {err}', obsOpenNoConfig: 'OBS is not configured yet; open "OBS Settings" first.',
       outputTag: 'PROGRAM OUTPUT',
       outputInfo: 'Opened a dedicated output window on the extended screen. Click fullscreen in its lower-right corner to use it as a program monitor.',
       outputInfoPrimary: 'No extended display detected; the output window was placed on the primary screen. Click fullscreen in its lower-right corner to use it as a program monitor.',
       hostUnreachable: 'Cannot reach the local output service. Please retry shortly.',
       outputOpenError: 'Could not open the output window. Check that a Chromium-based browser is available.',
       outputOpenErrorDetail: 'Failed to open: {err}. If no browser was detected, set DSH_VMIX_BROWSER on the Host to your browser executable and retry.',
-      rendererNeedInstall: 'No usable browser detected (common on deepin/UOS). Install the dedicated renderer (~200 MB) so the output window no longer depends on a system browser.',
-      rendererInstall: 'Install renderer', rendererCancel: 'Cancel install', rendererRetry: 'Retry opening output',
-      rendererStarting: 'Starting download…', rendererDownloading: 'Downloading renderer…', rendererExtracting: 'Extracting and installing…',
-      rendererReady: 'Renderer ready, opening output…', rendererInstallFailed: 'Renderer install failed: {err}',
-      rendererProgress: 'Downloaded {pct}% ({mb} MB)', rendererUnsupported: 'Dedicated renderer is not available for this OS/architecture.',
       waylandWarn: 'Wayland session detected: could not position the output window on the extended display. Please log in with an X11 session (or disable Wayland) and retry.',
       secondaryManualWarn: 'Running through Xwayland but the extended display geometry could not be detected: the window may stay on the primary screen. Set DSH_VMIX_TARGET_GEO=x,y,w,h on the Host and retry.',
       durationDown: 'Decrease transition duration', durationUp: 'Increase transition duration', closedText: 'Output closed',
@@ -1936,10 +1938,13 @@ window.__ModuleLoader__.load({
       const [masterVolume, setMasterVolume] = useState(() => initCfg && typeof initCfg.masterVolume === 'number' ? initCfg.masterVolume : 100);
       const [masterMute, setMasterMute] = useState(() => !!(initCfg && initCfg.masterMute));
       const [outputOpening, setOutputOpening] = useState(false);
-      const [rendererState, setRendererState] = useState(null); // {status, progress, bytes, total, error, ...}
-      const rendererPollRef = useRef(null);
-      const rendererAutoRetryRef = useRef(false);
-      const rendererRetryTimerRef = useRef(null);
+      // OBS 连接配置弹窗：强制 OBS 输出，无浏览器 fallback。
+      const [obsCfgOpen, setObsCfgOpen] = useState(false);
+      const [obsCfgForm, setObsCfgForm] = useState({ host: '127.0.0.1', port: 4455, password: '', monitorIndex: -1, hasPassword: false });
+      const [obsCfgLoaded, setObsCfgLoaded] = useState(false);
+      const [obsTestState, setObsTestState] = useState(''); // '' | 'testing' | 'ok' | 'fail'
+      const [obsTestMsg, setObsTestMsg] = useState('');
+      const [obsCfgMsg, setObsCfgMsg] = useState('');
       const [outputInfo, setOutputInfo] = useState('');
       const [outputError, setOutputError] = useState(false);
       // 媒体：上传中标记
@@ -2016,7 +2021,7 @@ window.__ModuleLoader__.load({
       // 每个视频元素只建一次 MediaElementAudioSourceNode：
       //   src → meterGain → analyser → 静音 sink → destination（仅供 VU 取电平，不发声）
       //   src → outGain → masterGain → destination（面板监听，只有 PGM 元素且输出未开时才出声）
-      // 输出窗口是独立进程，音频由它自己承担；面板只做监视，避免所有源同时发声。
+      // 节目音频由 OBS 承担；面板侧只做监视，避免所有源同时发声。
       function audibleLevel(src) {
         if (!src || src.kind === 'TITLE') return 0;
         const anySolo = sourcesRef.current.some((x) => x.solo);
@@ -2124,11 +2129,9 @@ window.__ModuleLoader__.load({
       useEffect(() => () => {
         if (timerRef.current) clearTimeout(timerRef.current);
         // 修复崩溃：卸载时清理所有长时效定时器，避免闭包持有整个面板 state 累积。
-        if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
-        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
         if (playlistTimerRef.current) { clearTimeout(playlistTimerRef.current); playlistTimerRef.current = null; }
-        // 输出窗口是独立 Edge kiosk 进程，不应随面板刷新/卸载而关闭。
-        // 只有顶栏「关闭输出」按钮（closeOutput）才真正关闭它；面板重新挂载时
+        // OBS 连接由 Host 持有，不应随面板刷新/卸载而断开。
+        // 只有顶栏「关闭输出」按钮（closeOutput）才真正断开；面板重新挂载时
         // 由 /status 恢复 openedRef。这样刷新面板不会中断导播输出。
       }, []);
 
@@ -2623,7 +2626,7 @@ window.__ModuleLoader__.load({
       const syncOutput = useCallback(() => {
         // 后台运行握手完成前不推送：Host 接管时 seq 更高，旧序号会被单调守卫拒绝。
         if (!hostHandshakeDoneRef.current) return;
-        // 关键：不再用 openedRef / transitioningRef 当推送守卫。输出窗口是独立 kiosk 进程，
+        // 关键：不再用 openedRef / transitioningRef 当推送守卫。OBS 连接由 Host 持有，
         // 面板刷新/重载后 openedRef 会归零，但窗口仍开着；转场期间也必须持续推送媒体/音量，
         // 否则转场 1-3 秒内节目进度/音量变化被冻结，输出与节目失步。
         // 推送到 Host /state 本身无害——窗口开着就会通过轮询/SSE 读到最新。
@@ -2673,7 +2676,7 @@ window.__ModuleLoader__.load({
         return () => clearInterval(id);
       }, []);
 
-      // 面板刷新后 openedRef 归零，但输出窗口是独立 Edge kiosk 进程，刷新不影响它。
+      // 面板刷新后 openedRef 归零，但 OBS 连接由 Host 持有，刷新不影响它。
       // 挂载时查询 Host 的真实开关状态并恢复；否则 syncOutput 的守卫会跳过所有状态推送
       // （含裁剪/变换/叠加通道），表现为"调了没反应"。
       useEffect(() => {
@@ -2694,7 +2697,7 @@ window.__ModuleLoader__.load({
           }).catch(() => {});
         };
         check();
-        // 服务可能在面板挂载时还没起来；持续重试直到检测到输出窗口或卸载
+        // 服务可能在面板挂载时还没起来；持续重试直到检测到 OBS 输出或卸载
         timer = setInterval(check, 2000);
         return () => { cancelled = true; if (timer) clearInterval(timer); };
       }, []);
@@ -2703,7 +2706,6 @@ window.__ModuleLoader__.load({
         if (openedRef.current || openingRef.current) return;
         openingRef.current = true;
         setOutputOpening(true);
-        let launched = false, target = 'primary', infoWayland = false, detailShown = false;
         try {
           try {
             const r = await fetch(OUTPUT_ORIGIN + '/ping');
@@ -2713,6 +2715,7 @@ window.__ModuleLoader__.load({
             setOutputInfo(t('hostUnreachable'));
             return;
           }
+          // 把当前节目状态推给 Host，OBS 桥据此构造完整快照。
           const out = effectiveOutput(programSource);
           await postStateHTTP({
             closed: false,
@@ -2726,106 +2729,97 @@ window.__ModuleLoader__.load({
             mediaTime: out.mediaTime, mediaPlaying: out.mediaPlaying, mediaLoop: out.mediaLoop,
             transformScale: out.transformScale, transformX: out.transformX, transformY: out.transformY, transformOpacity: out.transformOpacity,
             transformCropL: out.transformCropL, transformCropR: out.transformCropR, transformCropT: out.transformCropT, transformCropB: out.transformCropB,
+            ...hostRuntimeFields(),
           });
-          const lang = navigator.language || 'zh-CN';
+          // 强制 OBS：连接 OBS 并全屏投影 PGM，无浏览器 fallback。
+          let info = {};
           try {
-            const r = await fetch(OUTPUT_ORIGIN + '/open?lang=' + encodeURIComponent(lang), { method: 'POST' });
-            if (r.ok) {
-              const info = await r.json().catch(() => ({}));
-              launched = info.ok === true;
-              target = info.target || 'primary';
-              if (!launched && info.error) {
-                detailShown = true;
-                setOutputInfo(t('outputOpenErrorDetail').replace('{err}', info.error));
-              }
-              if (!launched && info.needRenderer) {
-                detailShown = true;
-                setOutputInfo(t('rendererNeedInstall'));
-                setRendererState({ status: 'need-install', progress: 0, bytes: 0, total: 0, error: '' });
-              }
-              if (launched && info.warning) {
-                // /open 明确回报无法保证定位到扩展屏时，才给出警告；
-                // Wayland+Xwayland+副屏几何已知时 target='secondary'、无 warning，表示已成功定位。
-                infoWayland = true;
-                if (info.warning === 'secondary-unknown-on-wayland') setOutputInfo(t('secondaryManualWarn'));
-                else setOutputInfo(t('waylandWarn'));
-              }
-            }
-          } catch (_) { /* handled below */ }
-          if (!launched) {
+            const r = await fetch(OUTPUT_ORIGIN + '/obs/open', { method: 'POST' });
+            info = await r.json().catch(() => ({}));
+          } catch (e) {
+            info = { ok: false, error: String(e && e.message || e) };
+          }
+          if (info.ok !== true) {
             setOutputError(true);
-            if (!detailShown) setOutputInfo(t('outputOpenError'));
+            setOutputInfo(t('obsOpenError').replace('{err}', info.error || 'unknown'));
             await postStateHTTP({ closed: true });
             return;
           }
-          resetRendererPrompt();
           openedRef.current = true;
           setOutputOpen(true);
           setOutputError(false);
-          if (!infoWayland) {
-            setOutputInfo(target === 'secondary' ? t('outputInfo') : t('outputInfoPrimary'));
-          }
+          setOutputInfo(t('obsOutputInfo'));
         } finally {
           openingRef.current = false;
           setOutputOpening(false);
         }
       }
 
-      function resetRendererPrompt() {
-        if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
-        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
-        rendererAutoRetryRef.current = false;
-        setRendererState(null);
-      }
-      async function pollRenderer() {
+      // ---- OBS 连接配置（强制 OBS 输出）----
+      async function openObsSettings() {
+        setObsCfgOpen(true);
+        setObsCfgMsg(''); setObsTestState(''); setObsTestMsg('');
+        if (obsCfgLoaded) return;
         try {
-          const r = await fetch(OUTPUT_ORIGIN + '/renderer/status');
-          if (!r.ok) return;
-          const st = await r.json();
-          // 审查 P2-c：idle 是“无安装任务”，不是就绪；cancel 后的在途轮询不得显示“已就绪”。
-          if (st.status !== 'idle') setRendererState(st);
-          if (st.status === 'ready') {
-            if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
-            if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
-            setOutputInfo(t('rendererReady'));
-            if (!rendererAutoRetryRef.current) {
-              rendererAutoRetryRef.current = true;
-              if (rendererRetryTimerRef.current) clearTimeout(rendererRetryTimerRef.current);
-              rendererRetryTimerRef.current = setTimeout(() => { rendererRetryTimerRef.current = null; openOutput(); }, 400);
-            }
-          } else if (st.status === 'error') {
-            if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
-            if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
+          const r = await fetch(OUTPUT_ORIGIN + '/obs/config');
+          const cfg = await r.json().catch(() => ({}));
+          setObsCfgForm({
+            host: cfg.host || '127.0.0.1',
+            port: Number(cfg.port) || 4455,
+            password: '',
+            monitorIndex: (typeof cfg.monitorIndex === 'number' ? cfg.monitorIndex : -1),
+            hasPassword: !!cfg.hasPassword,
+          });
+          setObsCfgLoaded(true);
+        } catch (_) { setObsCfgLoaded(true); }
+      }
+      function obsPayload() {
+        const p = {
+          host: obsCfgForm.host, port: Number(obsCfgForm.port) || 4455,
+          monitorIndex: obsCfgForm.monitorIndex,
+        };
+        // 已有密码但用户未重新输入时，不传 password 字段，让 Host 保留旧值。
+        if (!(obsCfgForm.hasPassword && !obsCfgForm.password)) p.password = obsCfgForm.password;
+        return p;
+      }
+      async function testObsConfig() {
+        setObsTestState('testing'); setObsTestMsg('');
+        try {
+          const payload = obsPayload();
+          const r = await fetch(OUTPUT_ORIGIN + '/obs/config', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+          });
+          const res = await r.json().catch(() => ({}));
+          const te = res.test || {};
+          if (te.ok) {
+            setObsTestState('ok');
+            const ver = te.version && (te.version.obsVersion || te.version.version);
+            setObsTestMsg(t('obsTestOk').replace('{ver}', ver || '5.x'));
+            setObsCfgForm((f) => Object.assign({}, f, { hasPassword: !!f.password || f.hasPassword }));
+          } else {
+            setObsTestState('fail');
+            setObsTestMsg(t('obsTestFail').replace('{err}', te.error || 'unknown'));
           }
-        } catch (_) { /* 服务暂时不可达，下一轮继续 */ }
-      }
-      async function installRendererEngine() {
-        if (rendererPollRef.current) clearInterval(rendererPollRef.current);
-        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
-        rendererAutoRetryRef.current = false;
-        setRendererState({ status: 'starting', progress: 0, bytes: 0, total: 0, error: '', binary: '' });
-        setOutputInfo(t('rendererStarting'));
-        try {
-          // 鉴权只依赖服务端 Origin 白名单（token 不再经无鉴权 GET 下发）。
-          const r = await fetch(OUTPUT_ORIGIN + '/renderer/install', { method: 'POST' });
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          const st = await r.json().catch(() => ({}));
-          setRendererState(st.status ? st : { status: 'downloading', progress: 0, bytes: 0, total: 0, error: '' });
-          rendererPollRef.current = setInterval(pollRenderer, 700);
-          pollRenderer();
         } catch (e) {
-          setRendererState({ status: 'error', error: String(e && e.message || e), progress: 0, bytes: 0, total: 0 });
+          setObsTestState('fail');
+          setObsTestMsg(t('obsTestFail').replace('{err}', String(e && e.message || e)));
         }
       }
-      async function cancelRendererEngine() {
-        if (rendererPollRef.current) { clearInterval(rendererPollRef.current); rendererPollRef.current = null; }
-        if (rendererRetryTimerRef.current) { clearTimeout(rendererRetryTimerRef.current); rendererRetryTimerRef.current = null; }
-        try { await fetch(OUTPUT_ORIGIN + '/renderer/cancel', { method: 'POST' }); } catch (_) {}
-        setRendererState(null);
-        setOutputInfo('');
+      async function saveObsConfig() {
+        try {
+          const payload = obsPayload();
+          const r = await fetch(OUTPUT_ORIGIN + '/obs/config', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+          });
+          await r.json().catch(() => ({}));
+          setObsCfgForm((f) => Object.assign({}, f, { hasPassword: !!f.password || f.hasPassword, password: '' }));
+          setObsCfgMsg(t('obsSaved'));
+        } catch (e) {
+          setObsCfgMsg(t('obsTestFail').replace('{err}', String(e && e.message || e)));
+        }
       }
       function closeOutput() {
-        fetch(OUTPUT_ORIGIN + '/close', { method: 'POST' }).catch(() => {});
+        fetch(OUTPUT_ORIGIN + '/obs/close', { method: 'POST' }).catch(() => {});
         const out = effectiveOutput(programSource);
         postStateHTTP({
           closed: true, overlayEnabled: false, overlays: [],
@@ -2882,7 +2876,7 @@ window.__ModuleLoader__.load({
         setTransitionId(nextId);
         transitionIdRef.current = nextId;
         // 转场一开始就通知输出页：目标节目已画到切入层并播放动画。
-        // 不能用 openedRef 守卫：输出窗口是独立 kiosk 进程，面板刷新后 openedRef 归零但窗口仍在。
+        // 不能用 openedRef 守卫：OBS 连接由 Host 持有，面板刷新后 openedRef 归零但连接仍在。
         if (target) {
           const out = effectiveOutput(target);
           postStateHTTP({
@@ -3807,6 +3801,9 @@ window.__ModuleLoader__.load({
               onClick: outputOpen ? closeOutput : openOutput,
               disabled: outputOpening,
             }, outputOpening ? '…' : (outputOpen ? t('closeOutput') : t('output'))),
+            h('button', {
+              type: 'button', className: 'vd-btn', onClick: openObsSettings,
+            }, t('obsSettings')),
             h('div', { className: 'vd-ctl-label' }, t('transition')),
             h('select', {
               className: 'vd-select', value: transition, 'aria-label': t('transition'),
@@ -3845,32 +3842,6 @@ window.__ModuleLoader__.load({
               }),
             ),
             outputOpen ? h('div', { className: 'vd-output-hint' }, t('fullscreenHint')) : null,
-            rendererState && !outputOpen ? h('div', { className: 'vd-output-hint' }, (function () {
-              const st = rendererState;
-              if (st.status === 'need-install') {
-                return h('div', {}, [
-                  h('div', {}, t('rendererNeedInstall')),
-                  h('button', { className: 'vd-btn', onClick: installRendererEngine }, t('rendererInstall')),
-                  h('button', { className: 'vd-btn', onClick: openOutput }, t('rendererRetry')),
-                ]);
-              }
-              if (st.status === 'starting' || st.status === 'downloading' || st.status === 'extracting') {
-                const pct = typeof st.progress === 'number' ? st.progress : 0;
-                const mb = st.total ? Math.round(st.bytes / 1024 / 1024) : 0;
-                return h('div', {}, [
-                  h('div', {}, t(st.status === 'extracting' ? 'rendererExtracting' : (st.status === 'starting' ? 'rendererStarting' : 'rendererDownloading'))),
-                  h('div', {}, t('rendererProgress').replace('{pct}', pct).replace('{mb}', mb)),
-                  h('button', { className: 'vd-btn', onClick: cancelRendererEngine }, t('rendererCancel')),
-                ]);
-              }
-              if (st.status === 'error') {
-                return h('div', {}, [
-                  h('div', {}, t('rendererInstallFailed').replace('{err}', st.error || 'unknown')),
-                  h('button', { className: 'vd-btn', onClick: installRendererEngine }, t('rendererInstall')),
-                ]);
-              }
-              return h('div', {}, t('rendererReady'));
-            })()) : null,
             h('div', { className: 'vd-output-hint' + (outputError ? ' is-error' : '') },
               outputInfo || t('outputHint')),
             mediaStatus ? h('div', { className: 'vd-output-hint' + (mediaStatusIsError ? ' is-error' : ' is-ok') }, mediaStatus) : null,
@@ -3884,7 +3855,7 @@ window.__ModuleLoader__.load({
                 playing: baseProgramSource && baseProgramSource.mediaPlaying,
                 mediaTime: baseProgramSource && baseProgramSource.mediaTime,
                 loop: baseProgramSource && baseProgramSource.mediaLoop,
-                // 节目在面板里发声：仅当输出窗口未打开、节目未静音、且用户已交互（解锁自动播放）时发声。
+                // 节目在面板里发声：仅当 OBS 输出未打开、节目未静音、且用户已交互（解锁自动播放）时发声。
                 muted: !!(outputOpen || pgmMuted || !audioUnlocked),
                 volume: pgmVolume / 100,
                 onDuration: baseProgramSource && baseProgramSource.mediaKind === 'video' ? (d) => { setPgmDuration(d || 0); durationMapRef.current[baseProgramSource.id] = d; } : undefined,
@@ -4164,6 +4135,41 @@ window.__ModuleLoader__.load({
           onChange: importConfig,
         }),
         configMsg ? h('div', { className: 'vd-config-msg', key: 'vd-config-msg' }, configMsg) : null,
+        obsCfgOpen ? h('div', {
+          className: 'vd-modal-backdrop', key: 'vd-obs-modal',
+          onClick: () => setObsCfgOpen(false),
+        },
+          h('div', { className: 'vd-modal', onClick: (e) => e.stopPropagation(), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'vd-obs-title' },
+            h('div', { className: 'vd-modal-head' },
+              h('h3', { id: 'vd-obs-title' }, t('obsSettings')),
+              h('span', { className: 'vd-spacer' }),
+              h('button', { type: 'button', className: 'vd-modal-close', autoFocus: true, title: t('close'), 'aria-label': t('close'), onClick: () => setObsCfgOpen(false) }, '×'),
+            ),
+            h('div', { className: 'vd-modal-body' },
+              h('label', { className: 'vd-set-row' }, h('span', null, t('obsHost')),
+                h('input', { type: 'text', value: obsCfgForm.host, placeholder: '127.0.0.1',
+                  onChange: (e) => setObsCfgForm((f) => Object.assign({}, f, { host: e.target.value })) })),
+              h('label', { className: 'vd-set-row' }, h('span', null, t('obsPort')),
+                h('input', { type: 'number', min: 1, max: 65535, value: obsCfgForm.port,
+                  onChange: (e) => setObsCfgForm((f) => Object.assign({}, f, { port: e.target.value })) })),
+              h('label', { className: 'vd-set-row' }, h('span', null, t('obsPassword')),
+                h('input', { type: 'password', value: obsCfgForm.password,
+                  placeholder: obsCfgForm.hasPassword ? '••••••' : '',
+                  onChange: (e) => setObsCfgForm((f) => Object.assign({}, f, { password: e.target.value })) })),
+              h('label', { className: 'vd-set-row' }, h('span', null, t('obsMonitor')),
+                h('select', { value: obsCfgForm.monitorIndex,
+                  onChange: (e) => setObsCfgForm((f) => Object.assign({}, f, { monitorIndex: Number(e.target.value) })) },
+                  [h('option', { key: 'auto', value: -1 }, t('obsMonitorAuto'))].concat(
+                    Array.from({ length: 8 }, (_, i) => h('option', { key: i, value: i }, String(i + 1)))))),
+              obsTestMsg ? h('div', { className: 'vd-config-msg' + (obsTestState === 'ok' ? ' is-ok' : (obsTestState === 'fail' ? ' is-error' : '')) }, obsTestMsg) : null,
+              obsCfgMsg ? h('div', { className: 'vd-config-msg is-ok' }, obsCfgMsg) : null,
+              h('div', { className: 'vd-modal-tabs' },
+                h('button', { type: 'button', className: 'vd-btn', onClick: testObsConfig, disabled: obsTestState === 'testing' },
+                  obsTestState === 'testing' ? t('obsTesting') : t('obsTest')),
+                h('button', { type: 'button', className: 'vd-btn', onClick: saveObsConfig }, t('obsSave'))),
+            ),
+          ),
+        ) : null,
         settingsSource ? h('div', {
           className: 'vd-modal-backdrop', key: 'vd-settings-modal',
           onClick: () => setSettingsId(null),
