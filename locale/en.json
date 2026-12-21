@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "vMix Director",
-    "description": "vMix-style simulated switcher with program/preview buses, managed inputs, CUT/AUTO transitions (5 effects), audio mixer, lower-third overlay, keyboard shortcuts, and local image/video import synced to the extended-display output window."
+    "description": "vMix-style simulated switcher with program/preview buses, managed inputs, CUT/AUTO transitions (5 effects), audio mixer, lower-third overlay, keyboard shortcuts, and OBS WebSocket compositing projected fullscreen to the extended display."
   },
   "label": "vMix director",
   "title": "Simulated switcher",
