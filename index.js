@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, statSyn
 import { join, extname, basename, resolve, sep } from 'node:path';
 import { tmpdir, platform, homedir } from 'node:os';
 import https from 'node:https';
+import { ObsBridge } from './obs-bridge.js';
 
 // 全局兜底：绝不让任何异步 error 杀死整个 DSH Host 进程。
 // 媒体流的 error 已在 pipeMediaFile 就地兜住，这里是有备无患的最后一道防线。
@@ -47,6 +48,7 @@ const CONFIG_FILE = join(tmpdir(), 'vmix-director-config.json');
 // Host 只保存"id -> 原始路径"的映射，直接从原路径读文件（不复制、不占用额外磁盘）。
 // 映射落盘持久化，Host 重启后配置里的 mediaUrl(/media/path/<id>) 仍然有效。
 const MEDIA_PATHS_FILE = join(tmpdir(), 'vmix-director-media-paths.json');
+const OBS_CONFIG_FILE = join(tmpdir(), 'vmix-director-obs-config.json');
 let pathMap = {};
 try { pathMap = JSON.parse(readFileSync(MEDIA_PATHS_FILE, 'utf8')) || {}; } catch (_) { pathMap = {}; }
 function savePathMap() { try { writeFileSync(MEDIA_PATHS_FILE, JSON.stringify(pathMap), 'utf8'); } catch (_) {} }
@@ -1240,6 +1242,64 @@ export function apply(ctx) {
       }
     }
   } catch (_) { /* 无配置或解析失败则保持默认 state */ }
+
+  // ===== OBS 输出桥（强制 OBS，无浏览器 fallback）=====
+  // 把 /media/path/<id> 或 /media/file/<name> 解析为 OBS ffmpeg_source 需要的本地绝对路径。
+  function resolveObsMedia(mediaUrl) {
+    try {
+      if (!mediaUrl || typeof mediaUrl !== 'string') return null;
+      if (mediaUrl.indexOf('/media/path/') === 0) {
+        const key = decodeURIComponent(mediaUrl.slice('/media/path/'.length));
+        const rec = pathMap[key];
+        return rec && rec.path && existsSync(rec.path) ? rec.path : null;
+      }
+      if (mediaUrl.indexOf('/media/file/') === 0) {
+        const key = decodeURIComponent(mediaUrl.slice('/media/file/'.length));
+        if (!key || /[\\/]/.test(key) || key.indexOf('..') >= 0) return null;
+        const p = join(MEDIA_DIR, key);
+        return existsSync(p) ? p : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+  function loadObsConfig() {
+    try { return JSON.parse(readFileSync(OBS_CONFIG_FILE, 'utf8')) || {}; } catch (_) { return {}; }
+  }
+  function saveObsConfig(cfg) {
+    try { writeFileSync(OBS_CONFIG_FILE, JSON.stringify(cfg), 'utf8'); } catch (_) {}
+  }
+  let obsCfg = loadObsConfig();
+  const obs = new ObsBridge({
+    host: obsCfg.host || '127.0.0.1',
+    port: obsCfg.port || 4455,
+    password: obsCfg.password || '',
+    monitorIndex: obsCfg.monitorIndex,
+    resolveMedia: resolveObsMedia,
+    log: (...a) => console.log('[vmix-director][obs]', ...a),
+  });
+  let lastObsState = '';
+  obs.on('status', (st) => {
+    // 连接建立瞬间推一次全量快照，确保 projector 打开时画面已是最新。
+    if (st && st.state === 'connected' && lastObsState !== 'connected') pushObsSnapshot(true);
+    if (st && st.state) lastObsState = st.state;
+  });
+  // 面板在线/自动化接管时，把最新状态推给 OBS。
+  // 面板每 250ms 推一次视频进度，这里做节流：内容变化即推，否则最多 400ms 一次心跳同步。
+  let lastObsSig = '';
+  let lastObsPushAt = 0;
+  function pushObsSnapshot(force) {
+    if (obs.state !== 'connected') return;
+    try {
+      const snap = buildObsSnapshot();
+      const sig = JSON.stringify(snap);
+      const now = Date.now();
+      if (!force && sig === lastObsSig && now - lastObsPushAt < 400) return;
+      lastObsSig = sig;
+      lastObsPushAt = now;
+      obs.applySnapshot(snap);
+    } catch (_) {}
+  }
+
   // ===== Host 自动化引擎（面板卸载后接管调度，让导播台保持后台运行）=====
   // 面板在线时以面板为准；面板切换/关闭 4 秒后由 Host(Node) 接管视频进度、
   // 列表播放、转场收尾，并持续把节目状态推到输出页。面板重新挂载时
@@ -1312,6 +1372,7 @@ export function apply(ctx) {
     hostSeq = Math.max(hostSeq, state.seq) + 1;
     state = Object.assign({}, state, patch, { seq: hostSeq });
     pushSse();
+    if (obs.state === 'connected') pushObsSnapshot();
   }
 
   // 复刻 client.js 的 effectiveOutput + buildChannelOverlays，生成输出页所需状态。
@@ -1382,6 +1443,22 @@ export function apply(ctx) {
       transformOpacity: num(base && base.transformOpacity, 100),
       transformCropL: num(base && base.transformCropL, 0), transformCropR: num(base && base.transformCropR, 0),
       transformCropT: num(base && base.transformCropT, 0), transformCropB: num(base && base.transformCropB, 0),
+    };
+  }
+
+  // 构造给 OBS 桥的完整快照：从 automation（面板在线时为权威，离线时 Host 接管）提取。
+  function buildObsSnapshot() {
+    const srcs = (automation.sources || []).map((s) => Object.assign({}, s));
+    return {
+      sources: srcs,
+      program: automation.program,
+      preview: automation.preview,
+      transition: automation.transition,
+      transitionId: automation.transitionId,
+      transitionDur: (typeof automation.duration === 'number' ? automation.duration : 3) * 1000,
+      masterVolume: automation.masterVolume,
+      masterMute: automation.masterMute,
+      ovChannels: (automation.ovChannels || []).map((c) => ({ id: c.id, on: !!c.on, sourceId: c.sourceId })),
     };
   }
 
@@ -1490,7 +1567,7 @@ export function apply(ctx) {
     return null;
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const origin = allowedOrigin(req);
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -1508,12 +1585,82 @@ export function apply(ctx) {
     }
     if (url.pathname === '/status' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ open: outputWindowOpen })); return;
+      res.end(JSON.stringify({ open: obs.state === 'connected', obs: obs.getStatus() })); return;
     }
     // 显示器几何（供面板诊断/显示目标屏信息；只读）。
     if (url.pathname === '/displays' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(queryDisplays() || { displays: [], secondary: null })); return;
+    }
+
+    // ===== OBS 输出桥路由（强制 OBS，无浏览器 fallback）=====
+    // 配置读：host/port/password/monitorIndex。
+    if (url.pathname === '/obs/config' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      // 密码不回传明文，仅返回是否已设置。
+      res.end(JSON.stringify({
+        host: obsCfg.host || '127.0.0.1',
+        port: obsCfg.port || 4455,
+        monitorIndex: obsCfg.monitorIndex,
+        hasPassword: !!(obsCfg.password),
+      })); return;
+    }
+    // 配置写 + 测试连接。
+    if (url.pathname === '/obs/config' && req.method === 'POST') {
+      let body = ''; let tooBig = false;
+      req.on('data', (c) => { body += c; if (body.length > 64 * 1024) { tooBig = true; req.destroy(); } });
+      req.on('end', async () => {
+        if (tooBig) { try { res.writeHead(413); res.end(); } catch (_) {} return; }
+        try {
+          const p = JSON.parse(body || '{}');
+          const next = {
+            host: typeof p.host === 'string' && p.host ? p.host : '127.0.0.1',
+            port: Number(p.port) > 0 && Number(p.port) < 65536 ? Number(p.port) : 4455,
+            password: typeof p.password === 'string' ? p.password : (p.password ? obsCfg.password : ''),
+            monitorIndex: typeof p.monitorIndex === 'number' ? p.monitorIndex : obsCfg.monitorIndex,
+          };
+          // 空字符串 password 表示"清空"；未提供 password 字段时保留旧值。
+          if (!Object.prototype.hasOwnProperty.call(p, 'password')) next.password = obsCfg.password || '';
+          obsCfg = next;
+          saveObsConfig(obsCfg);
+          obs.setConfig({ host: obsCfg.host, port: obsCfg.port, password: obsCfg.password, monitorIndex: obsCfg.monitorIndex });
+          let test = { ok: false, error: 'not tested' };
+          try { test = await obs.test(); } catch (e) { test = { ok: false, error: String(e && e.message || e) }; }
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ saved: true, test }));
+        } catch (_) { res.writeHead(400); res.end('bad json'); }
+      });
+      return;
+    }
+    if (url.pathname === '/obs/status' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(obs.getStatus())); return;
+    }
+    if (url.pathname === '/obs/monitors' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      try { res.end(JSON.stringify({ ok: true, monitors: await obs.listMonitors() })); }
+      catch (e) { res.end(JSON.stringify({ ok: false, error: String(e && e.message || e), monitors: [] })); }
+      return;
+    }
+    if (url.pathname === '/obs/open' && req.method === 'POST') {
+      try {
+        await obs.connect();
+        pushObsSnapshot(true);
+        const proj = await obs.openProjector(obsCfg.monitorIndex);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(Object.assign({ ok: true }, proj || {})));
+      } catch (e) {
+        // 连接成功但投影失败时回滚，避免 /status 把「已连接」误报为「输出已开」。
+        try { obs.disconnect(); } catch (_) {}
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(e && e.message || e) }));
+      }
+      return;
+    }
+    if (url.pathname === '/obs/close' && req.method === 'POST') {
+      try { await obs.disconnect(); } catch (_) {}
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true })); return;
     }
     if (url.pathname === '/stream' && req.method === 'GET') {
       res.writeHead(200, {
@@ -1545,18 +1692,23 @@ export function apply(ctx) {
       res.end(JSON.stringify(r)); return;
     }
     if (url.pathname === '/open' && req.method === 'POST') {
-      const lang = url.searchParams.get('lang') || 'zh';
-      const outUrl = 'http://' + HOST + ':' + PORT + '/output?lang=' + encodeURIComponent(lang);
-      const result = openOutputWindow(outUrl);
-      if (result.ok) outputWindowOpen = true;
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(result)); return;
+      // 兼容旧面板：统一走 OBS 输出（强制 OBS，无浏览器 fallback）。
+      try {
+        await obs.connect();
+        pushObsSnapshot(true);
+        const proj = await obs.openProjector(obsCfg.monitorIndex);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(Object.assign({ ok: true }, proj || {})));
+      } catch (e) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(e && e.message || e) }));
+      }
+      return;
     }
     if (url.pathname === '/close' && req.method === 'POST') {
-      const result = closeOutputWindow();
-      outputWindowOpen = false;
+      try { await obs.disconnect(); } catch (_) {}
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(result)); return;
+      res.end(JSON.stringify({ ok: true })); return;
     }
     // 配置读：返回磁盘上保存的配置 JSON（无配置返回 null）。
     if (url.pathname === '/config' && req.method === 'GET') {
@@ -1576,6 +1728,8 @@ export function apply(ctx) {
           const cfg = JSON.parse(body);
           writeFileSync(CONFIG_FILE, body, 'utf8');
           syncFromConfig(cfg);
+          // 配置变更可能改变源/叠加通道，立即刷新一帧 OBS 快照，避免陈旧一帧。
+          pushObsSnapshot();
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true }));
         } catch (e) {
@@ -1734,6 +1888,7 @@ export function apply(ctx) {
             state = Object.assign({}, state, incoming);
             hostSeq = Math.max(hostSeq, state.seq);
             pushSse();
+            pushObsSnapshot();
           }
         } catch (_) { res.writeHead(400); res.end('bad json'); return; }
         res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('ok');
@@ -1794,6 +1949,8 @@ export function apply(ctx) {
       if (outputChild && !outputChild.killed) { try { outputChild.kill(); } catch (_) {} }
       outputChild = null;
       try { closeOutputWindow(); } catch (_) {}
+      // 卸载时断开 OBS 桥，避免残留 WebSocket 连接与重连定时器。
+      try { obs.disconnect(); } catch (_) {}
       // 卸载时移除全局兜底监听，避免污染整个 DSH Host 进程（影响其它插件）。
       try {
         process.removeListener('uncaughtException', onUncaught);
