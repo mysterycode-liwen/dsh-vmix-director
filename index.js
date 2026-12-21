@@ -1567,7 +1567,18 @@ export function apply(ctx) {
     return null;
   }
 
-  const server = http.createServer(async (req, res) => {
+  // P1 防护：async handler 抛出的 rejection 不会被 Node 自动捕获，可能变成
+  // unhandledRejection。包一层确保任何漏网异常都被吞掉，且只在响应未发送时回 500。
+  const safeAsyncHandler = (fn) => (req, res) => {
+    Promise.resolve(fn(req, res)).catch((err) => {
+      console.error('[vmix-director] http handler error:', err && err.stack || err);
+      try {
+        if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        if (!res.writableEnded) res.end('internal error');
+      } catch (_) { /* res 已销毁，忽略 */ }
+    });
+  };
+  const server = http.createServer(safeAsyncHandler(async (req, res) => {
     const origin = allowedOrigin(req);
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -1934,7 +1945,7 @@ export function apply(ctx) {
       res.end(html); return;
     }
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found');
-  });
+  }));
   server.on('error', (err) => { if (err && err.code !== 'EADDRINUSE') console.error('[vmix-director] output server:', err); });
   server.listen(PORT, HOST);
   const tickTimer = setInterval(tick, TICK_MS);

@@ -1,6 +1,6 @@
 {
   "name": "dsh-vmix-director",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "description": "vMix 风格的模拟导播切换台：节目/预览总线、可管理输入源、CUT/AUTO 转场（5 种效果）、音频混音台、叠加层字幕、键盘快捷键，通过 OBS WebSocket 5.x 把节目原生合成并全屏投影到扩展屏。",

@@ -46,6 +46,9 @@ class MinimalWebSocket extends EventEmitter {
     this.frag = [];
     this.fragOp = 0;
     this.closed = false;
+    // P2 防护：EventEmitter 在没有 'error' 监听时 emit('error') 会同步 throw。
+    // 挂一个默认 no-op 监听，确保握手失败/帧过大等路径的 emit 永不变成 uncaughtException。
+    this.on('error', () => {});
   }
 
   connect() {
@@ -235,6 +238,10 @@ export class ObsBridge extends EventEmitter {
       this._connectResolve = resolve;
       this._connectReject = reject;
     });
+    // P0 防护：连接失败(Econnrefused/超时)时即便无人 await，也绝不冒泡成
+    // unhandledRejection —— DSH loader 会把它判为 fatal load failure 杀死整个 Host。
+    // 挂 noop catch 只消费 rejection 信号，不影响调用方 await 拿到 reject。
+    this._connectPromise.catch(() => {});
     // 单次连接尝试最多 10s：超时则关闭 socket，由 reject 通知调用方。
     const reqTimer = setTimeout(() => {
       if (this.state !== 'connected' && !this.manualClose) {
@@ -262,6 +269,9 @@ export class ObsBridge extends EventEmitter {
       this.log('[obs] connect error:', e && e.message || e);
       this._onClosed();
     }
+    // P0 修复：将连接 Promise 返回给调用方，使 await obs.connect() 能真正等待建连结果，
+    // 自动重连的 p.catch() 也能生效。此前主路径漏掉 return，导致 rejection 无人处理而崩溃。
+    return this._connectPromise;
   }
 
   _onMessage(data, reqTimer) {
@@ -339,8 +349,8 @@ export class ObsBridge extends EventEmitter {
     this.emit('status', this.getStatus());
   }
 
-  // 连接 Promise 只在"显式等待"时创建；自动重连（_onClosed 调 connect）也会走到这里，
-  // 但只要有调用方 await 就 resolve/reject，无人等待时 Promise 静默完成，不产生 unhandled rejection。
+  // 连接 Promise 由 connect() 创建并返回给调用方；connect() 内部也已挂 noop catch 兜底，
+  // 因此无论调用方是否 await，resolve/reject 都不会变成 unhandled rejection。
   _resolveConnect() {
     const r = this._connectResolve;
     this._connectResolve = this._connectReject = this._connectPromise = null;
